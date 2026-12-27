@@ -211,5 +211,5 @@ function World(R) {
     }
   };
 }
-G.World = World; G.THEMES = THEMES;
+G.World = World; G.THEMES = THEMES; G.Geo = Geo; G.crossGeo = crossGeo; G.envOf = env;
 })(window);

@@ -46,11 +46,12 @@
     }
   }
 
-  function carSpec(up) { // upgrade levels 0..5
+  function carSpec(up, tune = {}) { // upgrade levels 0..5, tune = per-car multipliers
+    const k = n => tune[n] || 1;
     return {
-      power: 430000 * (1 + up.engine * 0.11), force: 10500 * (1 + up.turbo * 0.09),
-      gripF: 1.22 + up.tyres * 0.045, gripR: 1.12 + up.tyres * 0.035,
-      lock: 0.72 + up.steering * 0.055, crash: 8 + up.chassis * 1.5
+      mass: 1700 * k('mass'), power: 430000 * (1 + up.engine * 0.11) * k('power'), force: 10500 * (1 + up.turbo * 0.09) * k('force'),
+      gripF: (1.22 + up.tyres * 0.045) * k('gripF'), gripR: (1.12 + up.tyres * 0.035) * k('gripR'),
+      lock: (0.72 + up.steering * 0.055) * k('lock'), crash: 8 + up.chassis * 1.5
     };
   }
 
@@ -61,7 +62,7 @@
     }
     get speed() { return Math.hypot(this.u, this.v); }
     step(dt, inp, assist) {
-      const s = this.spec, m = 1700, Iz = 2900, a = 1.47, b = 1.47, g = 9.81;
+      const s = this.spec, m = s.mass, Iz = 2900 * m / 1700, a = 1.47, b = 1.47, g = 9.81;
       const speed = this.speed, u = this.u;
       this.steer += clamp(inp.steer - this.steer, -dt * 5.5, dt * 5.5);
       this.beta = speed > 3 && u > 0 ? Math.atan2(this.v, u) : 0;

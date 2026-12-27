@@ -30,6 +30,14 @@ const A = {
     whine.frequency.setTargetAtTime(rpm * .55, t, .05); whineG.gain.setTargetAtTime(throttle * .018 * (rpm / 6500), t, .08);
     sqF.frequency.setTargetAtTime(850 + v * 9 + Math.random() * 120, t, .04); sqG.gain.setTargetAtTime(Math.min(.32, Math.max(0, slip - .12) * .7), t, .06);
   },
+  /* propeller drone: pitch follows throttle and airspeed */
+  plane(throttle, speed, active) {
+    if (!ctx) return; const t = ctx.currentTime, f = 48 + throttle * 46 + speed * .25;
+    master.gain.setTargetAtTime(active ? A.volume : 0, t, .08);
+    o1.frequency.setTargetAtTime(f, t, .08); o2.frequency.setTargetAtTime(f * .5, t, .08); o3.frequency.setTargetAtTime(f * 2.02, t, .08);
+    engF.frequency.setTargetAtTime(320 + throttle * 700, t, .1); engG.gain.setTargetAtTime(.09 + throttle * .11, t, .1);
+    whineG.gain.setTargetAtTime(0, t, .1); sqF.frequency.setTargetAtTime(500, t, .1); sqG.gain.setTargetAtTime(Math.min(.14, speed * .0016), t, .1);
+  },
   hit(k) {
     if (!ctx) return; const t = ctx.currentTime, s = noise(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     f.type = 'lowpass'; f.frequency.value = 500 + k * 1500; g.gain.setValueAtTime(Math.min(1, .25 + k), t); g.gain.exponentialRampToValueAtTime(.001, t + .25 + k * .5);

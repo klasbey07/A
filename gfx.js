@@ -36,11 +36,16 @@ in vec3 vPos,vN; in vec2 vUv,vUv2; in vec4 vSh; out vec4 o;
 uniform vec3 uCam; uniform vec4 uColor; uniform float uMetal,uRough,uCut,uFog,uExpo,uCar,uClear,uTint,uWet,uShadowOn,uFoliage;
 uniform vec3 uEmis; uniform sampler2D uTex,uNrmT,uEmisT,uMrT; uniform int uHas; uniform vec2 uNrmEmisUv;
 uniform sampler2DShadow uShadow;
+uniform float uTerr,uSea; uniform vec3 uPal[5]; uniform vec2 uOrigin;
 uniform vec3 uHeadP,uHeadD; uniform float uHead; uniform vec4 uLamp[6]; uniform vec4 uGlow; uniform vec3 uGlowP;
 ${SKY}${TONE}
 void main(){
  vec4 base=uColor; if((uHas&1)!=0){vec4 t=texture(uTex,vUv);base*=t;}
  if(uTint>.5){float l=dot(texture(uTex,vUv).rgb,vec3(.333));base.rgb=mix(base.rgb,uEmis*(l*2.5),smoothstep(.04,.2,l));}
+ if(uTerr>.5){vec2 w=vPos.xz+uOrigin;float h=vPos.y,slope=1.-normalize(vN).y;float big=texture(uTex,w/640.).g,fine=texture(uTex,w/23.).g;
+  vec3 c=mix(uPal[1],uPal[2],smoothstep(.12,.34,big));c=mix(uPal[0],c,smoothstep(uSea+1.,uSea+3.5,h));
+  c=mix(c,uPal[3],max(smoothstep(.16,.3,slope),smoothstep(110.,170.,h+big*40.)));c=mix(c,uPal[4],smoothstep(200.,235.,h+big*60.)*(1.-smoothstep(.3,.5,slope)));
+  base=vec4(c*(.55+fine*2.2),1.);}
  if(base.a<uCut)discard;
  vec3 V=normalize(uCam-vPos),N=normalize(vN);
  if(uFoliage>.5){N=normalize(vec3(N.x*.3,1.,N.z*.3));} else if(dot(N,V)<0.&&!gl_FrontFacing)N=-N;
@@ -154,10 +159,13 @@ function Renderer(canvas) {
 
   /* mesh from interleaved floats: pos3 nrm3 uv2 [uv2b 2] */
   function mesh(verts, idx, stride = 8, inst) {
+    const packed = verts instanceof Uint8Array;
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao); const bufs = [];
     const vb = gl.createBuffer(); bufs.push(vb); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
     const at = (loc, n, off) => { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, stride * 4, off * 4); };
-    at(0, 3, 0); at(1, 3, 3); at(2, 2, 6); if (stride >= 10) at(3, 2, 8);
+    if (packed) {
+      for (const [l, n, t, norm, off] of [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.BYTE, true, 12], [2, 2, gl.HALF_FLOAT, false, 16], [3, 2, gl.HALF_FLOAT, false, 20]]) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, t, norm, 24, off); }
+    } else { at(0, 3, 0); at(1, 3, 3); at(2, 2, 6); }
     const ib = gl.createBuffer(); bufs.push(ib); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
     let ni = 0;
     if (inst) {
@@ -216,12 +224,13 @@ function Renderer(canvas) {
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, shadow.t);
     for (const k in env) set(u[k], env[k]);
     set(u.uVP, vp); set(u.uShadowM, sm); set(u.uCam, f.cam); set(u.uShadowOn, shadow.size ? 1 : 0);
+    if (f.terrain) { gl.uniform3fv(u.uPal, f.terrain.pal); set(u.uSea, f.terrain.sea); set(u.uOrigin, f.terrain.origin); }
     gl.uniform4fv(u.uLamp, f.lamps); set(u.uHead, f.head); set(u.uHeadP, f.headP); set(u.uHeadD, f.headD); set(u.uGlow, f.glow); set(u.uGlowP, f.glowP);
     const draw = d => {
       set(u.uModel, d.model); set(u.uInst, d.mesh.inst ? 1 : 0);
       set(u.uColor, d.color || [1,1,1,1]); set(u.uMetal, d.metal || 0); set(u.uRough, d.rough == null ? 0.9 : d.rough);
       set(u.uEmis, d.emis || [0,0,0]); set(u.uCut, d.cut || 0); set(u.uCar, d.car ? 1 : 0); set(u.uClear, d.clear || 0); set(u.uTint, d.tint ? 1 : 0); set(u.uWet, d.wet || 0); set(u.uFoliage, d.foliage ? 1 : 0);
-      set(u.uUvOff, d.uvOff || [0,0]); set(u.uNrmEmisUv, d.uvSel || [0,0]);
+      set(u.uUvOff, d.uvOff || [0,0]); set(u.uTerr, d.terrain ? 1 : 0); set(u.uNrmEmisUv, d.uvSel || [0,0]);
       gl.uniform1i(u.uHas, (d.tex ? 1 : 0) | (d.nrm ? 2 : 0) | (d.emisTex ? 4 : 0) | (d.mr ? 8 : 0));
       [d.tex, d.nrm, d.emisTex, d.mr].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t || white); });
       gl.bindVertexArray(d.mesh.vao);

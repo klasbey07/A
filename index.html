@@ -98,6 +98,19 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
 #mpBox{position:absolute;top:calc(92px + env(safe-area-inset-top,0px));left:max(16px,env(safe-area-inset-left,0px));text-shadow:0 1px 6px #000;pointer-events:none}
 #mpBox b{font-size:24px}#mpBoard{white-space:pre;font-size:14px;line-height:1.5}
 #tags{position:fixed;inset:0;pointer-events:none;overflow:hidden}.tag3d{position:absolute;transform:translate(-50%,-100%);font:700 13px var(--disp);background:var(--panel);padding:2px 8px;white-space:nowrap}
+#fhud{position:fixed;inset:0;touch-action:none;font-family:var(--disp);padding:calc(14px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 14px max(16px,env(safe-area-inset-left,0px))}
+#fhud .top b{font-size:clamp(18px,3.2vw,28px)}#fBoard{white-space:pre;font-size:14px;line-height:1.5}
+#fArrow small{color:#fff}#fArrow{position:absolute;left:50%;top:calc(62px + env(safe-area-inset-top,0px));transform:translateX(-50%);text-align:center;text-shadow:0 1px 8px #000;pointer-events:none;white-space:nowrap}
+#fPointer{font-size:38px;color:var(--acc);line-height:1;width:40px;margin:0 auto}
+#fStall{position:absolute;left:0;right:0;top:30%;text-align:center;color:#ff5050;font-weight:700;font-size:20px;text-shadow:0 2px 8px #000}
+#stick{position:fixed;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(10,10,14,.25);pointer-events:none}
+#knob{position:absolute;left:38px;top:38px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.75)}
+#gauges{position:absolute;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;gap:22px;text-align:center;text-shadow:0 2px 8px #000;pointer-events:none;white-space:nowrap}
+#gauges b{display:block;font:italic 700 34px/1 var(--disp);font-variant-numeric:tabular-nums}
+#throttle{position:absolute;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(14px + env(safe-area-inset-bottom,0px));width:64px;height:min(220px,46vh);border:2px solid rgba(255,255,255,.45);background:rgba(10,10,14,.4);border-radius:8px;overflow:hidden}
+#thrFill{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--acc)}#throttle span{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-weight:700;text-shadow:0 1px 4px #000}
+#fBrake{position:absolute;right:calc(max(16px,env(safe-area-inset-right,0px)) + 82px);bottom:calc(14px + env(safe-area-inset-bottom,0px))}
+@media (max-width:600px){#gauges{bottom:calc(250px + env(safe-area-inset-bottom,0px))}}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom,0px));background:#f3f1ec;color:#111;padding:10px 16px;font:700 14px var(--disp);z-index:5;white-space:nowrap}
 </style>
 <canvas id="gl" aria-label="Oyun görüntüsü"></canvas>
@@ -108,6 +121,7 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
  <div class="wallet"><span class="coins">0</span> ◆</div>
  <nav class="nav">
   <button class="primary" data-go="start">Sür <small id="mMap" style="color:#3a1605"></small></button>
+  <button data-go="flymenu">Uçuş modu</button>
   <button data-go="lobby">Çok oyunculu</button>
   <button data-go="garage">Garaj ve yükseltmeler</button>
   <button data-go="market">Market</button>
@@ -120,7 +134,7 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
 
 <div id="garage" class="screen" hidden><div class="sheet"><header><h2>Garaj</h2><button data-go="menu">Geri</button></header><div><b style="color:var(--gold)"><span class="coins"></span> ◆</b> <small id="specs"></small></div><div id="upList" class="scroll"></div></div></div>
 <div id="market" class="screen" hidden><div class="sheet"><header><h2>Market</h2><button data-go="menu">Geri</button></header><div><b style="color:var(--gold)"><span class="coins"></span> ◆</b> <small>Jetonlar sürerek kazanılır, gerçek para yoktur.</small></div><div id="tabs"></div><div id="shopGrid"></div></div></div>
-<div id="missions" class="screen" hidden><div class="sheet"><header><h2>Görevler</h2><button data-go="menu">Geri</button></header><div><b style="color:var(--gold)"><span class="coins"></span> ◆</b></div><div id="misList" class="scroll"></div></div></div>
+<div id="missions" class="screen" hidden><div class="sheet"><header><h2>Günlük görevler</h2><button data-go="menu">Geri</button></header><div><b style="color:var(--gold)"><span class="coins"></span> ◆</b> <small id="misReset"></small></div><div id="misList" class="scroll"></div></div></div>
 <div id="settings" class="screen" hidden><div class="sheet"><header><h2>Ayarlar</h2><button data-go="menu">Geri</button></header><div id="optList" class="scroll"></div></div></div>
 <div id="lobby" class="screen" hidden><div class="sheet"><header><h2>Çok oyunculu</h2><button data-go="menu">Geri</button></header><div class="scroll">
  <p id="lobbyOff" hidden>Çok oyunculu mod bu sayfada çalışmaz. Oyun dosyalarını (sonsuz-viraj.zip) kendi sitene yükleyince açılır.</p>
@@ -128,18 +142,26 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
   <button id="btnCreate" class="primary">Oda kur</button><label for="codeIn">Oda kodu</label><div class="seg"><input id="codeIn" maxlength="6" autocapitalize="characters" autocomplete="off"><button id="btnJoin">Katıl</button></div></div>
  <div id="lobbyRoom" class="col" hidden><div>Oda kodu <b id="roomCode"></b></div><button id="btnCopy">Davet bağlantısını kopyala</button><input id="linkOut" readonly hidden>
   <div id="roomList"></div>
-  <div id="hostBox" class="col"><small>Harita (yenileri Market'ten açılır)</small><div class="seg" id="raceMaps"></div><div class="seg"><button data-dur="60">1 dk</button><button data-dur="120">2 dk</button><button data-dur="180">3 dk</button></div><button id="btnStart" class="primary">Yarışı başlat</button></div>
+  <div id="hostBox" class="col"><small>Harita (yenileri Market'ten açılır)</small><div class="seg" id="raceMaps"></div><small>Oyun türü</small><div class="seg"><button data-mode="drift">Araba drift</button><button data-mode="race">Uçak yarışı</button><button data-mode="free">Uçak serbest</button></div><div class="seg" id="durRow"><button data-dur="60">1 dk</button><button data-dur="120">2 dk</button><button data-dur="180">3 dk</button></div><button id="btnStart" class="primary">Yarışı başlat</button></div>
   <small id="waitMsg">Oda sahibinin başlatması bekleniyor.</small><button id="btnLeave">Odadan ayrıl</button></div>
  <small id="lobbyMsg" role="status"></small>
- <small>En fazla 4 kişi. Süre bitince en çok drift puanı olan kazanır. Herkesin arabası eşit güçtedir, arabalar birbirine çarpmaz.</small>
+ <small>En fazla 4 kişi. Drift yarışında en çok puan, uçak yarışında tüm halkalardan ilk geçen kazanır. Araçlar eşit güçtedir ve birbirine çarpmaz.</small>
 </div></div></div>
 <div id="results" class="screen center" hidden><div class="dialog"><h2>Yarış bitti</h2><div id="rList"></div><small id="rCoins"></small><button class="primary" data-go="lobby">Odaya dön</button><button data-go="menu">Ana menü</button></div></div>
+<div id="flymenu" class="screen" hidden><div class="sheet"><header><h2>Uçuş</h2><button data-go="menu">Geri</button></header><div class="scroll">
+ <p>Cessna 172 Skyhawk</p>
+ <button class="primary" data-go="flyfree">Serbest uçuş</button><button class="primary" data-go="flyrace">Halka yarışı</button><button data-go="lobby">Çok oyunculu</button>
+ <small>Halka yarışında en iyi süren: <b id="airBest">–</b></small>
+ <p><small><b>Telefon:</b> Sol tarafta parmağını basıp sürükle: aşağı çekince burun kalkar, sağa sola çekince yatar. Sağdaki kol gazdır.<br><b>Klavye:</b> S/↓ burnu kaldırır, W/↑ indirir, A/D yatırır, Q/E dümen, R/F gaz, Boşluk fren, C kamera.<br><b>Kalkış:</b> Gazı sonuna kadar aç, hız 100 km/s olunca burnu kaldır. <b>İniş:</b> Gazı kıs, düz ve yavaş alçal.</small></p>
+</div></div></div>
+<div id="fpause" class="screen center" hidden><div class="dialog"><h2 id="fpTitle">Duraklatıldı</h2><button class="primary" data-go="fresume">Devam et</button><button id="fpRestart" data-go="frestart">Yeniden başlat</button><button data-go="flymenu">Uçuş menüsü</button><button data-go="menu">Ana menü</button></div></div>
+<div id="fcrash" class="screen center" hidden><div class="dialog"><h2 id="fcTitle"></h2><div class="grid2" id="fcGrid"></div><button class="primary" data-go="frestart">Yeniden başlat</button><button data-go="flymenu">Uçuş menüsü</button><button data-go="menu">Ana menü</button></div></div>
 <div id="about" class="screen" hidden><div class="sheet"><header><h2>Nasıl oynanır</h2><button data-go="menu">Geri</button></header><div class="scroll">
  <p><b>Klavye:</b> W/A/S/D veya ok tuşları ile sür. Boşluk el freni, Shift debriyaj tekmesi, C kamera, P duraklat, R yeniden başlat.</p>
  <p><b>Telefon:</b> Soldan direksiyon, sağdan fren, el freni ve debriyaj tekmesi. Gaza sağ alttaki GAZ tuşuyla sen basarsın; istersen Ayarlar'dan otomatik gazı açabilirsin. Yatay tutman önerilir.</p>
  <p><b>Drift:</b> Virajdan önce direksiyonu kır ve debriyaj tekmesi at. Kayış açısını gazla koru. Uzun drift çarpanı büyütür, bariyere yakın kaymak puanı ikiye katlar.</p>
  <p><b>Çarpma:</b> Bariyere hafif sürtmek zinciri bozar, sert vurmak turu bitirir.</p>
- <p><small>Araba modeli: “2015 Dodge Challenger SRT Hellcat LB★WORKS”, Ddiaz Design (sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0. Model oyun için dönüştürüldü. Ticari kullanılamaz. Marka adları sahiplerine aittir.</small></p>
+ <p><small>Araba modelleri: Ddiaz Design (sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0. “2015 Dodge Challenger SRT Hellcat LB★WORKS”, “2000 Ford Mustang SVT Cobra R” (skfb.ly/pRzv9), “2025 Toyota GR Supra ADRO Widebody Kit” (skfb.ly/pRzT9). Cessna 172 Skyhawk: Teemu_D (skfb.ly/pRrTL), CC BY 4.0. Modeller oyun için dönüştürüldü. Araba modelleri ticari kullanılamaz. Marka adları sahiplerine aittir.</small></p>
 </div></div></div>
 <div id="pause" class="screen center" hidden><div class="dialog"><h2 id="pTitle">Duraklatıldı</h2><button class="primary" data-go="resume">Devam et</button><button id="pRestart" data-go="restart">Yeniden başlat</button><button id="pMenu" data-go="menu">Ana menü</button></div></div>
 <div id="crash" class="screen center" hidden><div class="dialog"><h2 id="cTitle">Çarptın</h2>
@@ -156,6 +178,15 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
  <div class="pads l"><div class="pad big" data-pad="left">◀</div><div class="pad big" data-pad="right">▶</div></div>
  <div class="pads r"><div class="pad" id="btnHand" data-pad="hand">EL<br>FRENİ</div><div class="pad" id="btnKick" data-pad="kick">DEBRİ-<br>YAJ</div><div class="pad" id="btnBrake" data-pad="brake">FREN</div><div class="pad" id="btnGas" data-pad="gas">GAZ</div></div>
 </div>
+<div id="fhud" hidden>
+ <div class="top"><div class="box"><b id="fTitle"></b><div id="fBoard"></div></div><div class="hudbtns"><button class="hudbtn" data-go="fcambtn">Kamera</button><button class="hudbtn" data-go="fpausebtn" aria-label="Duraklat">II</button></div></div>
+ <div id="fArrow" hidden><div id="fPointer">▲</div><small id="fTarget"></small></div>
+ <div id="fStall" hidden>HIZ KAYBI · burnu indir, gaz ver</div>
+ <div id="stick" hidden><div id="knob"></div></div>
+ <div id="gauges"><div><b id="fSpeed">0</b><small>km/s</small></div><div><b id="fAlt">0</b><small>m irtifa</small></div></div>
+ <div id="fBrake" class="pad">FREN</div>
+ <div id="throttle" aria-label="Gaz kolu"><div id="thrFill"></div><span>GAZ</span></div>
+</div>
 <div id="tags" hidden></div>
 <div id="toast" hidden></div>
 <script src="sim.js"></script>
@@ -163,6 +194,7 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
 <script src="world.js"></script>
 <script src="audio.js"></script>
 <script src="net.js"></script>
+<script src="flight.js"></script>
 <script src="main.js"></script>
 </body>
 </html>
