@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>body{margin:0;font-size:14px}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>Sonsuz Viraj</title>
+<meta name="claude:search" content="Hellcat ile sonsuz yolda oynanan 3D tarayıcı drift oyunu. Ana menü, garaj yükseltmeleri, market, görevler ve haritalar içerir; telefon, tablet ve bilgisayarda oynanır. Endless drift racing game.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,500;0,700;1,700&family=Barlow:wght@400;600&display=swap">
+<style>
+:root{--ink:#0c0d10;--panel:rgba(14,15,19,.86);--line:rgba(255,255,255,.12);--fg:#f3f1ec;--mute:#a5a6ad;--acc:#ff5a1f;--gold:#ffc53d;
+--disp:'Chakra Petch','Arial Narrow',system-ui,sans-serif;--body:Barlow,system-ui,sans-serif;color-scheme:dark}
+html,body{height:100%;overflow:hidden;background:var(--ink);color:var(--fg);font-family:var(--body);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.screen,#hud{position:fixed;inset:0;padding:calc(14px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(14px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+button{font:700 15px var(--disp);color:var(--fg);background:rgba(255,255,255,.07);border:1px solid var(--line);padding:11px 16px;cursor:pointer;border-radius:3px}
+button:hover:not(:disabled){background:rgba(255,255,255,.14)}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+h1,h2{font-family:var(--disp);margin:0;text-transform:uppercase}
+#loading{display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;background:var(--ink);text-align:center}
+#loading .track{width:min(320px,70vw);height:4px;background:#23242a}#loadBar{height:100%;width:0;background:var(--acc)}
+#loading.error .track{display:none}
+#menu{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:10px;background:linear-gradient(90deg,rgba(8,9,12,.82),rgba(8,9,12,.25) 45%,transparent 65%);overflow-y:auto}
+.logo{font:italic 700 clamp(38px,7vw,76px)/.9 var(--disp);letter-spacing:-.01em}
+.logo span{display:block;color:var(--acc)}
+.tag{color:var(--mute);margin:8px 0 0}
+.nav{display:flex;flex-direction:column;gap:8px;width:min(300px,100%)}
+.nav button{text-align:left;font-size:18px;background:var(--panel);display:flex;justify-content:space-between;align-items:center}
+.nav button.primary,.primary{background:var(--acc);border-color:var(--acc);color:#140802;font-size:22px}
+.nav button.primary:hover,.primary:hover:not(:disabled){background:#ff7440}
+.badge{background:var(--gold);color:#201500;font-size:13px;padding:0 8px;border-radius:9px}
+.stats{display:flex;gap:22px;flex-wrap:wrap;font-family:var(--disp)}
+.stats small{display:block;color:var(--mute);font:600 12px var(--body)}
+.stats b{font-size:20px;font-variant-numeric:tabular-nums}
+.wallet{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px));font:700 18px var(--disp);color:var(--gold);background:var(--panel);padding:8px 14px;border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.sheet{display:flex;flex-direction:column;gap:12px;width:min(440px,46vw);height:100%;background:var(--panel);border:1px solid var(--line);padding:16px;overflow:hidden}
+.sheet header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.sheet h2{font-size:26px;font-style:italic}
+.scroll{overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:8px;touch-action:pan-y;padding-right:2px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:10px 0}
+.info{min-width:0;flex:1}.info b{font:700 17px var(--disp);display:block}
+small{color:var(--mute);font-size:13px}
+.levels{display:flex;gap:4px;margin-top:7px}.levels i{width:30px;height:7px;background:#34353d;transform:skewX(-24deg)}.levels i.on{background:var(--acc)}
+.bar{height:6px;background:#34353d;margin-top:7px}.bar i{display:block;height:100%;background:var(--acc)}
+.buy{min-width:92px;color:var(--gold);font-variant-numeric:tabular-nums}
+#tabs{display:flex;gap:6px;flex-wrap:wrap}#tabs button{font-size:13px;padding:8px 11px}
+.sel,#tabs button.sel,.seg button.sel{border-color:var(--acc);background:rgba(255,90,31,.2)}
+#shopGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;overflow-y:auto;min-height:0;touch-action:pan-y;align-content:start}
+.card{display:flex;flex-direction:column;gap:6px;align-items:flex-start;text-align:left;padding:10px}
+.card em{font-style:normal;color:var(--gold);font-size:13px}
+.swatch{width:100%;height:30px;border:1px solid var(--line);transform:skewX(-10deg)}
+.swatch.none{background:repeating-linear-gradient(45deg,#2a2b31 0 6px,#17181c 6px 12px)}
+.opt{flex-wrap:wrap}.seg{display:flex;gap:4px;flex-wrap:wrap}.seg button{font-size:13px;padding:8px 11px}
+.center{display:flex;align-items:center;justify-content:center;background:rgba(6,7,10,.45)}
+.dialog{background:var(--panel);border:1px solid var(--line);padding:20px;width:min(420px,100%);max-height:100%;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+.dialog h2{font-size:34px;font-style:italic}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-family:var(--disp)}.grid2 b{display:block;font-size:24px;font-variant-numeric:tabular-nums}
+#cCoins{color:var(--gold)}
+#hud{touch-action:none;pointer-events:auto;font-family:var(--disp)}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.top .box{text-shadow:0 2px 8px #000}.top b{display:block;font-size:clamp(22px,4vw,34px);line-height:1;font-variant-numeric:tabular-nums}.top small{color:#e6e4de;text-shadow:0 1px 4px #000}
+.hudbtns{display:flex;gap:6px}.hudbtn{background:var(--panel);min-width:46px}
+#combo{position:absolute;left:50%;top:calc(76px + env(safe-area-inset-top,0px));transform:translateX(-50%);text-align:center;opacity:0;transition:opacity .2s;text-shadow:0 2px 10px #000;white-space:nowrap;pointer-events:none}
+#combo.show{opacity:1}
+#combo b{font:italic 700 clamp(30px,6vw,52px)/1 var(--disp);font-variant-numeric:tabular-nums}#combo em{font-style:italic;color:var(--acc);font-size:clamp(24px,4vw,36px);margin-left:8px;font-weight:700}
+#combo .track{height:3px;background:rgba(255,255,255,.2);margin-top:4px}#hIdle{height:100%;background:var(--gold)}
+#popup{position:absolute;left:0;right:0;top:36%;text-align:center;font:italic 700 clamp(34px,8vw,70px) var(--disp);opacity:0;pointer-events:none;text-shadow:0 3px 16px #000;color:var(--gold)}
+#popup.show{opacity:1}#popup.bad{color:#ff5050}
+#speedo{position:absolute;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);text-align:center;pointer-events:none;text-shadow:0 2px 8px #000;width:130px}
+#hSpeed{font:italic 700 44px/1 var(--disp);font-variant-numeric:tabular-nums}#speedo small{margin-left:4px}
+#speedo .track{height:6px;background:rgba(0,0,0,.45);transform:skewX(-24deg);margin-top:4px}#rpm{height:100%;background:linear-gradient(90deg,#fff 60%,var(--acc))}
+.pads{position:absolute;bottom:calc(14px + env(safe-area-inset-bottom,0px));display:none;gap:10px}
+.pads.l{left:max(16px,env(safe-area-inset-left,0px))}.pads.r{right:max(16px,env(safe-area-inset-right,0px));display:none;grid-template-columns:repeat(2,auto);align-items:end;justify-items:end}
+.pad{width:clamp(62px,13vmin,92px);height:clamp(62px,13vmin,92px);border-radius:50%;border:2px solid rgba(255,255,255,.4);background:rgba(10,10,14,.4);display:flex;align-items:center;justify-content:center;font:700 13px var(--disp);text-align:center}
+.pad.big{font-size:30px}.pad.on{background:var(--acc);border-color:#fff}
+#btnGas{grid-column:2;grid-row:2;border-color:#ff5a1f;font-size:16px}#btnBrake{grid-column:1;grid-row:2}#btnKick{grid-column:2;grid-row:1}#btnHand{grid-column:1;grid-row:1}
+@media (pointer:coarse){.pads{display:flex}.pads.r{display:grid}body[data-steer=drag] .pads.l{display:none}}
+@media (max-width:760px) and (orientation:portrait){
+ .sheet{width:100%;height:56%;position:absolute;left:0;right:0;bottom:0;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+ #menu{background:linear-gradient(0deg,rgba(8,9,12,.85),transparent 55%,rgba(8,9,12,.6))}
+ #menu .nav{width:100%;margin-top:auto}
+ #speedo{bottom:calc(172px + env(safe-area-inset-bottom,0px))}
+ .pad{width:66px;height:66px}
+}
+@media (max-height:520px){
+ .logo{font-size:34px}.tag{display:none}.nav{display:grid;grid-template-columns:1fr 1fr;width:min(400px,60vw)}.nav .primary{grid-column:1/-1}.stats{display:none}.nav button{font-size:15px;padding:8px 12px}
+ .sheet{width:min(440px,55vw);padding:10px}.dialog{padding:12px;gap:8px}.dialog h2{font-size:24px}#combo{top:52px}#speedo{width:100px}#hSpeed{font-size:32px}
+}
+input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px solid var(--line);padding:10px;border-radius:3px;min-width:0;width:100%;-webkit-user-select:text;user-select:text}
+#codeIn{text-transform:uppercase;flex:1;width:auto}
+.col{display:flex;flex-direction:column;gap:8px}#roomCode{font:700 28px var(--disp);letter-spacing:.12em;color:var(--gold);margin-left:8px;-webkit-user-select:text;user-select:text}
+#mpBox{position:absolute;top:calc(92px + env(safe-area-inset-top,0px));left:max(16px,env(safe-area-inset-left,0px));text-shadow:0 1px 6px #000;pointer-events:none}
+#mpBox b{font-size:24px}#mpBoard{white-space:pre;font-size:14px;line-height:1.5}
+#tags{position:fixed;inset:0;pointer-events:none;overflow:hidden}.tag3d{position:absolute;transform:translate(-50%,-100%);font:700 13px var(--disp);background:var(--panel);padding:2px 8px;white-space:nowrap}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom,0px));background:#f3f1ec;color:#111;padding:10px 16px;font:700 14px var(--disp);z-index:5;white-space:nowrap}
+</style>
+<canvas id="gl" aria-label="Oyun görüntüsü"></canvas>
+<div id="loading" class="screen"><h1 class="logo">Sonsuz<span>Viraj</span></h1><div class="track"><div id="loadBar"></div></div><div id="loadText">Araç ve pist hazırlanıyor…</div></div>
+
+<div id="menu" class="screen" hidden>
+ <div><h1 class="logo">Sonsuz<span>Viraj</span></h1><p class="tag">Yol bitmez. Bariyere vurana kadar yanla.</p></div>
+ <div class="wallet"><span class="coins">0</span> ◆</div>
+ <nav class="nav">
+  <button class="primary" data-go="start">Sür <small id="mMap" style="color:#3a1605"></small></button>
+  <button data-go="lobby">Çok oyunculu</button>
+  <button data-go="garage">Garaj ve yükseltmeler</button>
+  <button data-go="market">Market</button>
+  <button data-go="missions">Görevler <span id="mBadge" class="badge" hidden></span></button>
+  <button data-go="settings">Ayarlar</button>
+  <button data-go="about">Nasıl oynanır</button>
+ </nav>
+ <div class="stats"><div><small>En yüksek puan</small><b id="mBest">0</b></div><div><small>En uzun yol</small><b id="mDist">0 m</b></div></div>
+</div>
+
+<div id="garage" class="screen" hidden><div class="sheet"><header><h2>Garaj</h2><button data-go="menu">Geri</button></header><div><b style="color:var(--gold)"><span class="coins"></span> ◆</b> <small id="specs"></small></div><div id="upList" class="scroll"></div></div></div>
+<div id="market" class="screen" hidden><div class="sheet"><header><h2>Market</h2><button data-go="menu">Geri</button></header><div><b style="color:var(--gold)"><span class="coins"></span> ◆</b> <small>Jetonlar sürerek kazanılır, gerçek para yoktur.</small></div><div id="tabs"></div><div id="shopGrid"></div></div></div>
+<div id="missions" class="screen" hidden><div class="sheet"><header><h2>Görevler</h2><button data-go="menu">Geri</button></header><div><b style="color:var(--gold)"><span class="coins"></span> ◆</b></div><div id="misList" class="scroll"></div></div></div>
+<div id="settings" class="screen" hidden><div class="sheet"><header><h2>Ayarlar</h2><button data-go="menu">Geri</button></header><div id="optList" class="scroll"></div></div></div>
+<div id="lobby" class="screen" hidden><div class="sheet"><header><h2>Çok oyunculu</h2><button data-go="menu">Geri</button></header><div class="scroll">
+ <p id="lobbyOff" hidden>Çok oyunculu mod bu sayfada çalışmaz. Oyun dosyalarını (sonsuz-viraj.zip) kendi sitene yükleyince açılır.</p>
+ <div id="lobbyJoin" class="col"><label for="nameIn">Sürücü adın</label><input id="nameIn" maxlength="14" autocomplete="nickname" placeholder="Sürücü">
+  <button id="btnCreate" class="primary">Oda kur</button><label for="codeIn">Oda kodu</label><div class="seg"><input id="codeIn" maxlength="6" autocapitalize="characters" autocomplete="off"><button id="btnJoin">Katıl</button></div></div>
+ <div id="lobbyRoom" class="col" hidden><div>Oda kodu <b id="roomCode"></b></div><button id="btnCopy">Davet bağlantısını kopyala</button><input id="linkOut" readonly hidden>
+  <div id="roomList"></div>
+  <div id="hostBox" class="col"><small>Harita (yenileri Market'ten açılır)</small><div class="seg" id="raceMaps"></div><div class="seg"><button data-dur="60">1 dk</button><button data-dur="120">2 dk</button><button data-dur="180">3 dk</button></div><button id="btnStart" class="primary">Yarışı başlat</button></div>
+  <small id="waitMsg">Oda sahibinin başlatması bekleniyor.</small><button id="btnLeave">Odadan ayrıl</button></div>
+ <small id="lobbyMsg" role="status"></small>
+ <small>En fazla 4 kişi. Süre bitince en çok drift puanı olan kazanır. Herkesin arabası eşit güçtedir, arabalar birbirine çarpmaz.</small>
+</div></div></div>
+<div id="results" class="screen center" hidden><div class="dialog"><h2>Yarış bitti</h2><div id="rList"></div><small id="rCoins"></small><button class="primary" data-go="lobby">Odaya dön</button><button data-go="menu">Ana menü</button></div></div>
+<div id="about" class="screen" hidden><div class="sheet"><header><h2>Nasıl oynanır</h2><button data-go="menu">Geri</button></header><div class="scroll">
+ <p><b>Klavye:</b> W/A/S/D veya ok tuşları ile sür. Boşluk el freni, Shift debriyaj tekmesi, C kamera, P duraklat, R yeniden başlat.</p>
+ <p><b>Telefon:</b> Soldan direksiyon, sağdan fren, el freni ve debriyaj tekmesi. Gaza sağ alttaki GAZ tuşuyla sen basarsın; istersen Ayarlar'dan otomatik gazı açabilirsin. Yatay tutman önerilir.</p>
+ <p><b>Drift:</b> Virajdan önce direksiyonu kır ve debriyaj tekmesi at. Kayış açısını gazla koru. Uzun drift çarpanı büyütür, bariyere yakın kaymak puanı ikiye katlar.</p>
+ <p><b>Çarpma:</b> Bariyere hafif sürtmek zinciri bozar, sert vurmak turu bitirir.</p>
+ <p><small>Araba modeli: “2015 Dodge Challenger SRT Hellcat LB★WORKS”, Ddiaz Design (sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0. Model oyun için dönüştürüldü. Ticari kullanılamaz. Marka adları sahiplerine aittir.</small></p>
+</div></div></div>
+<div id="pause" class="screen center" hidden><div class="dialog"><h2 id="pTitle">Duraklatıldı</h2><button class="primary" data-go="resume">Devam et</button><button id="pRestart" data-go="restart">Yeniden başlat</button><button id="pMenu" data-go="menu">Ana menü</button></div></div>
+<div id="crash" class="screen center" hidden><div class="dialog"><h2 id="cTitle">Çarptın</h2>
+ <div class="grid2"><div><small>Puan</small><b id="cScore"></b></div><div><small>Mesafe</small><b id="cDist"></b></div><div><small>En uzun drift</small><b id="cDrift"></b></div><div><small>Kazanılan jeton</small><b id="cCoins"></b></div></div>
+ <small id="cMission"></small><button class="primary" data-go="restart">Yeniden başlat</button><button data-go="garage">Garaja git</button><button data-go="menu">Ana menü</button></div></div>
+
+<div id="hud" hidden>
+ <div class="top"><div class="box"><small>Puan</small><b id="hScore">0</b><small id="hDist">0 m</small></div>
+  <div class="hudbtns"><button class="hudbtn" data-go="cambtn">Kamera</button><button class="hudbtn" data-go="pausebtn" aria-label="Duraklat">II</button></div></div>
+ <div id="combo"><b id="hChain">0</b><em id="hMult">×1</em><div><small id="hAngle"></small></div><div class="track"><div id="hIdle"></div></div></div>
+ <div id="popup"></div>
+ <div id="mpBox" hidden><b id="mpTime"></b><div id="mpBoard"></div></div>
+ <div id="speedo"><span id="hSpeed">0</span><small>km/s · <span id="hGear">1</span></small><div class="track"><div id="rpm"></div></div></div>
+ <div class="pads l"><div class="pad big" data-pad="left">◀</div><div class="pad big" data-pad="right">▶</div></div>
+ <div class="pads r"><div class="pad" id="btnHand" data-pad="hand">EL<br>FRENİ</div><div class="pad" id="btnKick" data-pad="kick">DEBRİ-<br>YAJ</div><div class="pad" id="btnBrake" data-pad="brake">FREN</div><div class="pad" id="btnGas" data-pad="gas">GAZ</div></div>
+</div>
+<div id="tags" hidden></div>
+<div id="toast" hidden></div>
+<script src="sim.js"></script>
+<script src="gfx.js"></script>
+<script src="world.js"></script>
+<script src="audio.js"></script>
+<script src="net.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
