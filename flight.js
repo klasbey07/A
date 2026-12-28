@@ -9,7 +9,19 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const hash = (x, z) => { let h = Math.imul(x, 374761393) + Math.imul(z, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 function noise(x, z) { const i = Math.floor(x), j = Math.floor(z); let u = x - i, v = z - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v) + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v; }
 const fbm = (x, z) => noise(x, z) * .55 + noise(x * 2.1 + 17, z * 2.1) * .28 + noise(x * 4.3, z * 4.3 + 31) * .12 + noise(x * 9, z * 9) * .05;
+/* cargo delivery sites flatten the land under them */
+let flats = [];
 function height(x, z) {
+  let h = land(x, z);
+  for (const f of flats) { const d = Math.hypot(x - f.x, z - f.z); if (d < 160) { const t = clamp((d - 95) / 65, 0, 1); h = f.y + (h - f.y) * t * t * (3 - 2 * t); } }
+  return h;
+}
+const SITES = ['Köy', 'Fabrika', 'Çiftlik'], LAYOUT = [
+  [['homeA', -48, 6, 13, 1.6], ['homeB', -56, -18, 15, 1.2], ['homeA', -46, 30, 12, 2.2], ['church', 52, 22, 19, -1.9], ['homeB', 50, -10, 14, -1.4], ['market', 12, -54, 14, 0], ['well', -18, -48, 7, .4], ['homeA', 24, 54, 13, 3.1]],
+  [['hall', -58, 0, 30, 1.57], ['works', 56, -14, 28, -1.57], ['chimney', 48, 30, 8, 0], ['chimney', 60, 36, 8, 0], ['tank', 6, -56, 13, 0], ['tank', 22, -54, 13, 0], ['hall', -10, 62, 24, 3.14]],
+  [['mill', -48, 14, 17, 2], ['lumber', 52, 8, 19, -1.6], ['homeB', 18, -54, 15, .3], ['homeA', -30, -44, 12, .8], ['well', 42, -34, 7, 0], ['market', -20, 52, 13, 3]]
+];
+function land(x, z) {
   const dz = z < -150 ? -150 - z : z > 950 ? z - 950 : 0, d = Math.hypot(x, dz); /* distance from the airfield */
   if (d <= 160) return 0;
   const far = clamp((d - 900) / 1800, 0, 1);
@@ -50,7 +62,7 @@ function Flight(app) {
       const u = (i + .5) / 40 * 6.28319, v = (k + .5) / 8 * 6.28319;
       torus.quad(P(i, k), P(i + 1, k), P(i + 1, k + 1), P(i, k + 1), [0, 0, 1, 1], [Math.cos(u) * Math.cos(v), Math.sin(u) * Math.cos(v), Math.sin(v)]);
     }
-    built = { detail: R.texture(detail, false), runway, apron, sea, walls: walls.make(R), roofs: roofs.make(R), glass: glass.make(R), lights: lights.make(R), dark: dark.make(R), sock: sock.make(R), torus: torus.make(R), tree: crossGeo(6, 11, 2) };
+    built = { detail: R.texture(detail, false), runway, apron, sea, walls: walls.make(R), roofs: roofs.make(R), glass: glass.make(R), lights: lights.make(R), dark: dark.make(R), sock: sock.make(R), torus: torus.make(R), crate: (() => { const g = new Geo(); g.box(0, 2, 0, 4, 4, 4); return g.make(R); })(), tree: crossGeo(6, 11, 2) };
     return built;
   }
   const BOXES = [[79, 105, 14, 46, 9.2], [79, 105, 69, 101, 9.2], [79, 105, 124, 156, 9.2], [54, 66, 204, 216, 20]];
@@ -70,6 +82,7 @@ function Flight(app) {
     const r = G.Sim.rng(((t.ix * 73856093) ^ (t.iz * 19349663)) + 5), inst = [];
     for (let n = 0; n < 230; n++) {
       const x = t.x + r() * TILE, z = t.z + r() * TILE, h = height(x, z), sc = .7 + r() * .9, rot = r() * 6.28;
+      if (mode === 'cargo' && race?.rings.some(g => Math.hypot(x - g.x, z - g.z) < 95)) continue;
       if (h < SEA + 3 || h > 120 || (Math.abs(x) < 190 && z > -350 && z < 1150) || noise(x / 260, z / 260 + 3) < .46) continue;
       inst.push(x - t.x, h - .4, z - t.z, sc, rot); t.list.push([x, z, h, sc]);
     }
@@ -106,13 +119,17 @@ function Flight(app) {
     cam.yaw = 0; cam.pitch = 0; smoke = [];
   }
   function start(o) { // { mode: 'free' | 'race', seed, slot, mp }
-    mode = o.mode; spawn(o.slot);
-    race = { mp: !!o.mp, rings: mode === 'race' ? course(o.seed) : [], next: 0, t: 0, count: mode === 'race' ? 3 : 0, goAt: performance.now() + 3000, done: false };
+    mode = o.mode; flats = []; spawn(o.slot);
+    race = { mp: !!o.mp, rings: timed() ? course(o.seed).slice(0, mode === 'cargo' ? 8 : RINGS).map(r => mode === 'cargo' ? { ...r, ground: Math.max(height(r.x, r.z), SEA + 4), y: Math.max(height(r.x, r.z), SEA + 4) + .6 } : r) : [], next: 0, t: 0, count: timed() ? 3 : 0, goAt: performance.now() + 3000, done: false };
+    if (mode === 'cargo') flats = race.rings.map(r => ({ x: r.x, z: r.z, y: r.ground }));
+    race.box = null; race.pts = 0; race.landed = []; for (const t of tiles.values()) freeTile(t); tiles.clear(); $('fDrop').hidden = mode !== 'cargo';
     stream(999); lastStick.x = lastStick.y = 0; thr = 0; setThrottleUI(0);
+    if (mode === 'cargo') app.popup('Dairenin üstünde BIRAK tuşuna (B) bas');
     if (mode === 'free') app.popup('Gazı aç ve kalk');
   }
-  function show() { mode = 'show'; spawn(); race = { rings: [], next: 0 }; stream(999); }
+  function show() { mode = 'show'; if (flats.length) { flats = []; for (const t of tiles.values()) freeTile(t); tiles.clear(); } spawn(); race = { rings: [], next: 0 }; stream(999); }
 
+  const timed = () => mode === 'race' || mode === 'cargo';
   let thr = 0;
   const lastStick = { x: 0, y: 0 };
   function input(dt) {
@@ -127,7 +144,83 @@ function Flight(app) {
     return { roll: clamp(roll, -1, 1), pull: clamp(pull, -1, 1), rudder, brake: brake ? 1 : 0, throttle: thr };
   }
 
+  /* cargo: the crate keeps a little of the plane's speed, so dropping right above the circle hits it */
+  function drop() {
+    if (mode !== 'cargo' || !race || race.done || race.count > 0 || race.box) return;
+    race.box = { x: plane.x, y: plane.y, z: plane.z, vx: Math.sin(plane.yaw) * plane.v, vz: Math.cos(plane.yaw) * plane.v, vy: 0 }; A.beep(520);
+  }
+  function fall(dt) {
+    const b = race.box; if (!b) return;
+    const k = Math.exp(-2.5 * dt); b.vx *= k; b.vz *= k; b.vy = Math.max(-45, b.vy - 25 * dt); b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+    const r = race.rings[race.next], d = Math.hypot(b.x - r.x, b.z - r.z), ground = d <= 30 ? r.y : Math.max(height(b.x, b.z), SEA);
+    if (b.y > ground) return;
+    race.box = null;
+    race.landed.push({ x: b.x, y: ground, z: b.z, turn: b.turn });
+    if (d > 30) { A.hit(.3); app.popup('ISKALADIN', true); return; }
+    const pts = 100 + Math.round((30 - d) / 30 * 100); race.pts += pts; race.next++; A.beep(880); app.popup(`+${pts} puan`);
+    if (race.next === race.rings.length) finish(race.t);
+  }
+  /* cargo art: stencilled crate, striped parachute, bullseye pad (radius 30 = hit radius) */
+  let art = null;
+  function cargoArt() {
+    if (art) return art;
+    const tex = (s, fn) => { const c = document.createElement('canvas'); c.width = c.height = s; fn(c.getContext('2d')); return R.texture(c, true, false); };
+    const wood = tex(256, x => {
+      x.fillStyle = '#b9803f'; x.fillRect(0, 0, 256, 256); x.fillStyle = '#8a5a28'; for (let y = 0; y < 256; y += 51) x.fillRect(0, y, 256, 4);
+      x.strokeStyle = '#6b431c'; x.lineWidth = 26; x.strokeRect(13, 13, 230, 230); x.beginPath(); x.moveTo(26, 230); x.lineTo(230, 26); x.stroke();
+      x.fillStyle = '#ff5a1f'; x.fillRect(36, 92, 184, 72); x.fillStyle = '#fff'; x.font = 'italic 900 42px Arial'; x.textAlign = 'center'; x.fillText('KARGO', 128, 143);
+    });
+    const pad = tex(512, x => {
+      const disc = (r, c) => { x.fillStyle = c; x.beginPath(); x.arc(256, 256, r, 0, 6.2832); x.fill(); };
+      disc(254, '#1b1c22'); disc(236, '#ff5a1f'); disc(186, '#f3f1ec'); disc(132, '#ff5a1f'); disc(78, '#f3f1ec'); disc(34, '#ffc53d');
+      x.strokeStyle = '#1b1c22'; x.lineWidth = 10; for (const [a, b, c, d] of [[256, 4, 256, 120], [256, 392, 256, 508], [4, 256, 120, 256], [392, 256, 508, 256]]) { x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); }
+    });
+    const flat = new Geo(); flat.quad([-30, 0, 30], [30, 0, 30], [30, 0, -30], [-30, 0, -30], [0, 0, 1, 1], [0, 1, 0]);
+    const red = new Geo(), white = new Geo(), rope = new Geo(), arrow = new Geo(), posts = new Geo(), lamps = new Geo();
+    const P = (i, j) => { const a = i / 12 * 6.2832, b = j / 4 * 1.35; return [Math.cos(a) * Math.sin(b) * 7, 9 + Math.cos(b) * 3.5, Math.sin(a) * Math.sin(b) * 7]; };
+    for (let i = 0; i < 12; i++) for (let j = 0; j < 4; j++) (i % 2 ? red : white).quad(P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1));
+    for (let i = 0; i < 12; i += 3) { const [x, y, z] = P(i, 4); rope.quad([x, y, z], [x + .15, y, z], [.15, 4, 0], [0, 4, 0]); }
+    for (let k = 0; k < 7; k++) arrow.box(0, k, 0, 1 + k * 1.3, 1, 1.2); arrow.box(0, 10, 0, 3, 6, 1.2);
+    for (const [x, z] of [[-30, 0], [30, 0], [0, -30], [0, 30]]) { posts.box(x, 1, z, .8, 8, .8); lamps.box(x, 5.8, z, 2, 1.6, 2); }
+    return art = { wood, pad, flat: flat.make(R), red: red.make(R), white: white.make(R), rope: rope.make(R), arrow: arrow.make(R), posts: posts.make(R), lamps: lamps.make(R) };
+  }
+  /* ready-made CC0 models (towns.bin): KayKit medieval pack and Kenney industrial kit */
+  let towns = null, townsAsked = false;
+  async function loadTowns() {
+    townsAsked = true;
+    try {
+      const res = await fetch('towns.bin'); if (!res.ok) throw new Error(res.status);
+      const buf = await res.arrayBuffer(), hl = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))), base = 4 + hl;
+      const texs = await Promise.all(head.tex.map(async t => R.texture(await createImageBitmap(await (await fetch('data:image/png;base64,' + t)).blob()))));
+      const meshes = {};
+      for (const [k, m] of Object.entries(head.m)) {
+        const d = new DataView(buf, base + m.v, m.nv * 14), v = new Float32Array(m.nv * 8);
+        for (let i = 0; i < m.nv; i++) { const o = i * 14; for (let c = 0; c < 3; c++) { v[i * 8 + c] = d.getInt16(o + c * 2, true) / 16000; v[i * 8 + 3 + c] = d.getInt8(o + 6 + c) / 127; } v[i * 8 + 6] = d.getUint16(o + 10, true) / 65535; v[i * 8 + 7] = d.getUint16(o + 12, true) / 65535; }
+        meshes[k] = { mesh: R.mesh(v, new Uint16Array(buf.slice(base + m.i, base + m.i + m.ni * 2))), tex: texs[m.t] };
+      }
+      towns = meshes;
+    } catch (e) { townsAsked = false; app.popup('Binalar yüklenemedi', true); }
+  }
+  function cargoDraws(out, b, ox, oz) {
+    if (mode !== 'cargo') return;
+    const a = cargoArt(), add = (mesh, model, color, extra) => out.push({ mesh, model, color, rough: .8, noShadow: true, ...extra });
+    const crate = (p, y) => add(b.crate, M.mul(M.trans(p.x - ox, y, p.z - oz), M.rotY(p.turn || 0)), [1, 1, 1, 1], { tex: a.wood, emis: [.12, .12, .12] });
+    if (!towns && !townsAsked) loadTowns();
+    if (towns) race.rings.forEach((r, i) => { for (const [k, x, z, w, turn] of LAYOUT[i % 3]) out.push({ ...towns[k], model: M.mul(M.mul(M.trans(r.x + x - ox, r.ground, r.z + z - oz), M.rotY(turn)), [w,0,0,0, 0,w,0,0, 0,0,w,0, 0,0,0,1]), rough: .85, noShadow: true }); });
+    race.rings.forEach((r, i) => {
+      if (i > race.next + 1) return;
+      const at = M.trans(r.x - ox, r.y, r.z - oz);
+      add(a.flat, at, [1, 1, 1, 1], { tex: a.pad, cut: .5, emis: i === race.next ? [.5, .5, .5] : [.1, .1, .1] });
+      add(a.posts, at, [.05, .05, .06, 1]); add(a.lamps, at, [1, .6, .1, 1], { emis: Math.sin(time * 6) > 0 ? [5, 5, 5] : [.6, .6, .6] });
+      if (i === race.next) add(a.arrow, M.mul(M.trans(r.x - ox, r.y + 22 + Math.sin(time * 3) * 3, r.z - oz), M.rotY(time * 1.5)), [1, .2, .01, 1], { emis: [1.5, 1.5, 1.5] });
+    });
+    for (const p of race.landed) crate(p, p.y);
+    const f = race.box; if (!f) return;
+    f.turn = time; crate(f, f.y);
+    if (f.vy < -8) { const at = M.trans(f.x - ox, f.y, f.z - oz); add(a.red, at, [.8, .05, .02, 1]); add(a.white, at, [.85, .85, .82, 1]); add(a.rope, at, [.05, .05, .05, 1]); }
+  }
   function obstacle() {
+    if (mode === 'cargo') for (let i = 0; i < race.rings.length; i++) for (const [k, x, z, w] of LAYOUT[i % 3]) { const r = race.rings[i]; if (Math.hypot(plane.x - r.x - x, plane.z - r.z - z) < w * .4 && plane.y < r.ground + (k === 'chimney' ? w * 2.5 : w * .8)) return true; }
     for (const b of BOXES) if (plane.x > b[0] - 4 && plane.x < b[1] + 4 && plane.z > b[2] - 3 && plane.z < b[3] + 3 && plane.y < b[4]) return true;
     for (const t of tiles.values()) {
       if (plane.x < t.x - 5 || plane.x > t.x + TILE + 5 || plane.z < t.z - 5 || plane.z > t.z + TILE + 5) continue;
@@ -182,18 +275,18 @@ function Flight(app) {
   function reward(extra = 0) { const coins = Math.floor(plane.dist / 60) + extra; save.coins += coins; plane.dist = 0; persist(); return coins; }
   function finish(time) {
     if (race.done) return; race.done = true;
-    const got = race.next, total = got * 80 + (time ? 500 + Math.max(0, Math.round((240 - time) * 5)) : 0);
-    let rec = false; if (time && (!save.best.air || time < save.best.air)) { save.best.air = time; rec = true; }
+    const got = race.next, total = (mode === 'cargo' ? race.pts : got * 80) + (time ? 500 + Math.max(0, Math.round((240 - time) * 5)) : 0);
+    let rec = false; const bk = mode === 'cargo' ? 'cargo' : 'air'; if (time && (!save.best[bk] || time < save.best[bk])) { save.best[bk] = time; rec = true; }
     const coins = reward(total);
     if (race.mp) app.mpFinish(time, got, coins);
-    else app.result(rec ? 'Yeni rekor!' : 'Parkur bitti', [['Süre', fmtT(time)], ['Halka', `${got}/${RINGS}`], ['En iyi', fmtT(save.best.air)], ['Jeton', '+' + app.fmt(coins)]]);
+    else app.result(rec ? 'Yeni rekor!' : mode === 'cargo' ? 'Kargolar teslim' : 'Parkur bitti', [['Süre', fmtT(time)], [mode === 'cargo' ? 'Paket' : 'Halka', `${got}/${race.rings.length}`], ['En iyi', fmtT(save.best[bk])], ['Jeton', '+' + app.fmt(coins)]]);
   }
   function crashed() {
     A.hit(1);
-    if (race.mp || mode === 'race') {
+    if (race.mp || timed()) {
       /* back in the air at the last ring, or the runway before the first */
       const last = race.rings[race.next - 1];
-      if (last) Object.assign(plane, { x: last.x, y: last.y, z: last.z, yaw: Math.atan2(race.rings[race.next % RINGS].x - last.x, race.rings[race.next % RINGS].z - last.z), pitch: 0, roll: 0, v: 48, ground: false });
+      if (last) Object.assign(plane, { x: last.x, y: last.y + (mode === 'cargo' ? 80 : 0), z: last.z, yaw: Math.atan2(race.rings[race.next % race.rings.length].x - last.x, race.rings[race.next % race.rings.length].z - last.z), pitch: 0, roll: 0, v: 48, ground: false });
       else { const d = plane.dist; spawn(); plane.dist = d; thr = 0; }
       cam.yaw = plane.yaw; app.popup('ÇARPTIN', true); return;
     }
@@ -202,6 +295,7 @@ function Flight(app) {
   }
   const fmtT = t => t ? `${t / 60 | 0}:${(t % 60).toFixed(1).padStart(4, '0')}` : '–';
 
+  const key = c => app.keys[c];
   function update(dt, screen) {
     time += dt; plane.prop = (plane.prop + dt * (mode === 'show' ? 3 : 14 + plane.throttle * 45)) % 6.283;
     const live = !plane.dead && mode !== 'show' && (screen === 'fly' || (screen === 'fpause' && race.mp));
@@ -211,14 +305,15 @@ function Flight(app) {
         const before = Math.ceil(race.count); race.count = (race.goAt - performance.now()) / 1000;
         if (Math.ceil(race.count) !== before) { A.beep(race.count > 0 ? 520 : 1040); app.popup(race.count > 0 ? String(Math.ceil(race.count)) : 'BAS!'); }
         inp.throttle = 0; inp.brake = 1;
-      } else if (mode === 'race' && !race.done) race.t += dt;
+      } else if (timed() && !race.done) race.t += dt;
       const ox = plane.x, oy = plane.y, oz = plane.z;
       let bad = null; for (let i = 0; i < 4 && !bad; i++) bad = step(dt / 4, inp);
+      fall(dt); if (key('KeyB')) drop();
       if (bad) crashed();
-      else if (mode === 'race' && !race.done) {
+      else if (timed() && !race.done) {
         const r = race.rings[race.next], dx = plane.x - ox, dy = plane.y + 1.5 - oy - 1.5, dz = plane.z - oz, l = dx * dx + dy * dy + dz * dz;
         const k = l > 0 ? clamp(((r.x - ox) * dx + (r.y - oy - 1.5) * dy + (r.z - oz) * dz) / l, 0, 1) : 0;
-        if (Math.hypot(ox + dx * k - r.x, oy + 1.5 + dy * k - r.y, oz + dz * k - r.z) < 26) { race.next++; A.beep(880); app.popup(`${race.next}/${RINGS}`); if (race.next === RINGS) finish(race.t); }
+        if (mode !== 'cargo' && Math.hypot(ox + dx * k - r.x, oy + 1.5 + dy * k - r.y, oz + dz * k - r.z) < 26) { race.next++; A.beep(880); app.popup(`${race.next}/${race.rings.length}`); if (race.next === race.rings.length) finish(race.t); }
       }
       stream(2); hud();
     } else stream(1);
@@ -249,10 +344,11 @@ function Flight(app) {
     solid(b.walls, [.55,.56,.58,1]); solid(b.roofs, [.22,.04,.03,1], { metal: .5, rough: .5 }); solid(b.glass, [.02,.07,.1,1], { metal: .8, rough: .15, emis: night ? [8,6,3] : [0,0,0] });
     solid(b.dark, [.05,.05,.06,1]); solid(b.sock, [.9,.18,.02,1]); solid(b.lights, [1,.75,.3,1], { emis: night ? [7,6,4] : [.5,.4,.2], noShadow: true });
     race.rings.forEach((r, i) => {
-      if (i < race.next || i > race.next + 3) return;
+      if (mode === 'cargo' || i < race.next || i > race.next + 3) return;
       const next = i === race.next;
       out.push({ mesh: b.torus, model: M.mul(M.trans(r.x - ox, r.y, r.z - oz), M.rotY(r.h)), color: next ? [1,.22,.01,1] : [.8,.8,.82,1], emis: next ? [1.6,1.6,1.6] : [.25,.25,.25], rough: .4, noShadow: true });
     });
+    cargoDraws(out, b, ox, oz);
     planeDraws(out, null, { x: 0, y: plane.y, z: 0, yaw: plane.yaw, pitch: plane.pitch, roll: plane.roll, prop: plane.prop });
 
     /* camera */
@@ -300,16 +396,16 @@ function Flight(app) {
     const p = plane;
     txt('fSpeed', String(Math.round(p.v * 3.6))); txt('fAlt', String(Math.max(0, Math.round(p.y - Math.max(height(p.x, p.z), SEA)))));
     $('fStall').hidden = !p.stall;
-    const r = mode === 'race' && !race.done ? race.rings[race.next] : null;
+    const r = timed() && !race.done ? race.rings[race.next] : null;
     $('fArrow').hidden = !r;
     if (r) {
       const bearing = Math.atan2(r.x - p.x, r.z - p.z), rel = Math.atan2(Math.sin(bearing - p.yaw), Math.cos(bearing - p.yaw)), dy = Math.round(r.y - p.y - 1.5);
       $('fPointer').style.transform = `rotate(${-rel}rad)`;
-      txt('fTarget', `${Math.round(Math.hypot(r.x - p.x, r.z - p.z))} m · ${dy > 8 ? '↑ ' + dy + ' m yukarıda' : dy < -8 ? '↓ ' + -dy + ' m aşağıda' : 'aynı yükseklikte'}`);
+      txt('fTarget', `${mode === 'cargo' ? SITES[race.next % 3] + ' · ' : ''}${Math.round(Math.hypot(r.x - p.x, r.z - p.z))} m · ${dy > 8 ? '↑ ' + dy + ' m yukarıda' : dy < -8 ? '↓ ' + -dy + ' m aşağıda' : 'aynı yükseklikte'}`);
     }
-    txt('fTitle', mode === 'race' ? `${fmtT(race.t || .001)}  ·  Halka ${race.next}/${RINGS}` : race.mp ? 'Serbest uçuş' : `Serbest uçuş · ${(p.dist / 1000).toFixed(1)} km`);
+    txt('fTitle', timed() ? `${fmtT(race.t || .001)}  ·  ${mode === 'cargo' ? 'Paket' : 'Halka'} ${race.next}/${race.rings.length}${mode === 'cargo' ? `  ·  ${race.pts} puan` : ''}` : race.mp ? 'Serbest uçuş' : `Serbest uçuş · ${(p.dist / 1000).toFixed(1)} km`);
     const mp = app.mp();
-    txt('fBoard', mp && race.mp ? [...mp.players.values()].filter((q, i) => true).map(q => `${q.name}  ${mode === 'race' ? (q.final != null ? 'bitirdi' : q.score + '/' + RINGS) : ''}`).join('\n') : '');
+    txt('fBoard', mp && race.mp ? [...mp.players.values()].filter((q, i) => true).map(q => `${q.name}  ${timed() ? (q.final != null ? 'bitirdi' : q.score + '/' + race.rings.length) : ''}`).join('\n') : '');
   }
   const stick = $('stick'), knob = $('knob'), bar = $('throttle');
   let stickId = null, origin = null, thrId = null, brakeHeld = 0;
@@ -317,7 +413,8 @@ function Flight(app) {
   const setThr = e => { const r = bar.getBoundingClientRect(); thr = clamp((r.bottom - e.clientY) / r.height, 0, 1); setThrottleUI(thr); };
   $('fhud').addEventListener('pointerdown', e => {
     if (e.target.closest('.hudbtn')) return; e.preventDefault();
-    if (e.target.closest('#throttle')) { thrId = e.pointerId; setThr(e); }
+    if (e.target.closest('#fDrop')) drop();
+    else if (e.target.closest('#throttle')) { thrId = e.pointerId; setThr(e); }
     else if (e.target.closest('#fBrake')) { brakeHeld = e.pointerId || 1; $('fBrake').classList.add('on'); }
     else if (e.clientX < innerWidth * .6 && stickId === null) {
       stickId = e.pointerId; origin = [e.clientX, e.clientY]; stick.style.left = e.clientX + 'px'; stick.style.top = e.clientY + 'px'; stick.hidden = false; knob.style.transform = '';

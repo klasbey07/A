@@ -11,7 +11,8 @@ const DEF = { coins: 500, up: { engine: 0, turbo: 0, tyres: 0, steering: 0, chas
   opt: { quality: 'auto', sound: true, assist: 'mid', steer: 'buttons', autoGas: false, cam: 0 }, gasManual: false };
 let save = JSON.parse(JSON.stringify(DEF));
 try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) { for (const k in d) if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && save[k]) Object.assign(save[k], d[k]); else save[k] = d[k]; } } catch (e) {}
-const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
+let pv = null, tow = null, towMode = false, daily = false, lastScore = 0; /* market preview, tow job */
+const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(pv ? { ...save, sel: { ...save.sel, [pv.cat]: pv.old } } : save)); } catch (e) {} };
 const touch = matchMedia('(pointer: coarse)').matches;
 /* gas is manual by default; also switches over players saved with the old automatic default */
 if (!save.gasManual) { save.opt.autoGas = false; save.gasManual = true; persist(); }
@@ -118,10 +119,11 @@ let mapId = save.sel.map, mp = null;
 const MP_UP = { engine: 3, turbo: 3, tyres: 3, steering: 3, chassis: 3 }, MAXP = 4, LANES = [-4.5, -1.5, 1.5, 4.5];
 
 function newWorld(race) {
-  seed = race ? race.seed : (Math.random() * 1e6 | 0) + 1;
-  mapId = race ? race.map : save.sel.map;
+  depot = null;
+  const fair = race || daily; seed = race ? race.seed : daily ? today() : (Math.random() * 1e6 | 0) + 1;
+  mapId = race ? race.map : daily ? 'sunset' : save.sel.map;
   track = world.reset(seed, mapId);
-  const spec = S.carSpec(race ? MP_UP : save.up, race ? {} : CARS[carId()].tune); const g = THEMES[mapId].grip || 1; spec.gripF *= g; spec.gripR *= g;
+  const spec = S.carSpec(fair ? MP_UP : save.up, fair ? {} : CARS[carId()].tune); const g = THEMES[mapId].grip || 1; spec.gripF *= g; spec.gripR *= g;
   car = new S.Car(spec); trackIdx = 15; const p = track.get(trackIdx), lane = race ? LANES[race.slot] : 0; car.x = p.x + Math.cos(p.h) * lane; car.z = p.z - Math.sin(p.h) * lane; car.yaw = p.h;
   score = new S.Score(); run = { dist: 0, start: trackIdx * S.STEP, kicks: 0, near: 0, over: 0, acc: 0, hitCd: 0, count: 0 };
   smoke = []; sparks = []; skids = []; lastSkid = [null, null];
@@ -205,7 +207,7 @@ function spark(n, loc, k) {
 let inpNow = { steer: 0, throttle: 0, brake: 0, hand: 0, kick: 0 };
 const driving = () => screen === 'play' || (screen === 'pause' && !!(mp && mp.race));
 function update(dt) {
-  if (FLY.includes(screen)) { flight.update(dt, screen); if (mp && mp.race && mp.race.mode === 'race' && performance.now() >= mp.race.end) flight.finish(0); return; }
+  if (FLY.includes(screen)) { flight.update(dt, screen); if (mp && mp.race && (mp.race.mode === 'race' || mp.race.mode === 'cargo') && performance.now() >= mp.race.end) flight.finish(0); return; }
   if (driving()) {
     inpNow = screen === 'play' ? input() : { steer: 0, throttle: 0, brake: 0, hand: 0, kick: 0 };
     if (run.count > 0) {
@@ -222,13 +224,14 @@ function update(dt) {
       if (car.kick > kicked) { run.kicks++; A.hit(.05); }
       const loc = track.locate(car.x, car.z, trackIdx); trackIdx = loc.i;
       const pre = car.speed, vn = car.collide(track, loc);
-      if (vn > car.spec.crash) { spark(60, loc, 1.4); A.hit(1); cam.shake = 1; if (mp && mp.race) { respawn(); break; } crash(); break; }
-      if (vn > 1.2 && run.hitCd <= 0) { spark(16, loc, .7); A.hit(vn / 14); cam.shake = .35; run.hitCd = .35; if (score.chain > 0 && vn > 2.5) { score.lose(); popup('ZİNCİR KIRILDI', true); } }
+      if (vn > car.spec.crash && !tow) { spark(60, loc, 1.4); A.hit(1); cam.shake = 1; if (mp && mp.race) { respawn(); break; } crash(); break; }
+      if (vn > 1.2 && run.hitCd <= 0) { if (tow && tow.hooked) tow.cond = Math.max(0, tow.cond - Math.round(vn * 4)); spark(16, loc, .7); A.hit(vn / 14); cam.shake = .35; run.hitCd = .35; if (score.chain > 0 && vn > 2.5) { score.lose(); popup('ZİNCİR KIRILDI', true); } }
       else if (vn > 0 && pre > 8 && Math.random() < .2) spark(2, loc, .3);
       const banked = score.step(1 / 120, car); if (banked) { popup('+' + fmt(banked)); A.beep(880); }
       if (score.near) run.near += 1 / 120;
       run.dist = Math.max(run.dist, loc.s - run.start);
     }
+    if (tow) towStep(dt);
     effects(dt, inpNow);
     world.update(trackIdx, 1);
     hud();
@@ -239,6 +242,7 @@ function update(dt) {
     inpNow = { throttle: 0, brake: 1 };
   }
   if (screen !== 'pause' || driving()) {
+    if (pv && pv.cat === 'smoke' && Math.random() < dt * 40 && smoke.length < 220) smoke.push({ x: car.x - Math.sin(car.yaw) * 1.8 + Math.random() - .5, y: .3, z: car.z - Math.cos(car.yaw) * 1.8 + Math.random() - .5, vx: Math.random() - .5, vy: .5 + Math.random(), vz: Math.random() - .5, t: 0, life: 1.5, s: .45, c: lin(item('smoke', pv.id)[2]).map(v => Math.pow(v, 1 / 2.2)), a: .3 });
     stepParticles(dt);
     vis.roll += (clamp(car.ay * .0045, -.07, .07) - vis.roll) * Math.min(1, dt * 7);
     vis.pitch += (clamp(-car.ax * .003, -.04, .04) - vis.pitch) * Math.min(1, dt * 6);
@@ -282,6 +286,8 @@ function render(dt) {
   world.draws(draws, ox, oz, car.x, car.z, lampBuf);
   const night = !!theme.night, braking = screen === 'play' && inpNow.brake > 0;
   carDraws(draws, [car.x - ox, car.z - oz], { yaw: car.yaw, pitch: vis.pitch, roll: vis.roll, delta: screen === 'menu' ? .35 : car.delta, spin: vis.spin, brake: braking, night });
+  if (tow && Math.hypot(tow.x - car.x, tow.z - car.z) < 250) carDraws(draws, [tow.x - ox, tow.z - oz], { yaw: tow.yaw, pitch: tow.hooked ? -.07 : 0, roll: 0, delta: 0, spin: [0, 0], night, car: 'challenger', paint: tow.paint, rim: 'stock' });
+  depotDraws(draws, ox, oz);
   const view = M.look(eye, tgt), proj = M.persp(c.fov, canvas.width / canvas.height, .4, 900);
   remoteCars(draws, ox, oz, M.mul(proj, view), night);
   /* particles */
@@ -318,19 +324,37 @@ function hud() {
 function cycleCam() { save.opt.cam = (save.opt.cam + 1) % 3; persist(); }
 
 function startRun(race) {
-  A.init(); newWorld(race); run.count = 3; popup('3'); A.beep(520); pointers.clear(); refreshPads(); show('play');
+  A.init(); newWorld(race); tow = towMode && !race ? newJob(0) : null; run.count = 3; popup('3'); A.beep(520); pointers.clear(); refreshPads(); show('play');
 }
 function crash() {
   score.bank();
   const coins = Math.floor(score.total / 40) + Math.floor(run.dist / 12);
-  save.coins += coins;
+  earn(coins);
   const rec = score.total > save.best.score;
   save.best.score = Math.max(save.best.score, score.total); save.best.dist = Math.max(save.best.dist, Math.round(run.dist)); save.best.drift = Math.max(save.best.drift, score.longest);
   const done = progress(); persist();
   $('cTitle').textContent = rec ? 'Yeni rekor!' : 'Çarptın';
   $('cScore').textContent = fmt(score.total); $('cDist').textContent = fmt(run.dist) + ' m'; $('cDrift').textContent = score.longest.toFixed(1) + ' sn'; $('cCoins').textContent = '+' + fmt(coins);
   $('cMission').textContent = done ? `${done} görev tamamlandı. Ödülünü Görevler ekranından al.` : '';
+  if (daily) { lastScore = score.total; const d = today(); if (!save.dayBest || save.dayBest.day !== d || score.total > save.dayBest.score) { save.dayBest = { day: d, score: score.total }; persist(); } sendScore(); $('cMission').textContent = `Günün yolunda en iyin: ${fmt(save.dayBest.score)}`; }
   show('crash');
+}
+/* ---------- world ranking (optional, see config.js) ---------- */
+const supa = (q, opt = {}) => fetch(`${SUPA.url}/rest/v1/scores${q}`, { ...opt, headers: { apikey: SUPA.key, Authorization: 'Bearer ' + SUPA.key, 'Content-Type': 'application/json' } }).then(r => { if (!r.ok) throw new Error(r.status); return r; });
+const pid = () => save.pid || (save.pid = Math.random().toString(36).slice(2, 10), persist(), save.pid);
+const myEntry = () => save.dayBest?.day === today() && save.dayBest.score > 0 ? { id: pid(), name: myName(), score: save.dayBest.score } : null;
+function sendScore() { const e = myEntry(); if (!e) return; if (window.SUPA?.url) supa('', { method: 'POST', body: JSON.stringify({ day: today(), name: e.name, score: e.score }) }).catch(() => toast('Skor gönderilemedi')); else if (online) Net.board(today(), e).catch(() => toast('Skor gönderilemedi')); }
+async function loadBoard() {
+  const list = $('boardList'); list.textContent = '';
+  if (!window.SUPA?.url && !online) { list.textContent = 'Sıralama bu sayfada çalışmaz, kendi sitende açılır.'; return; }
+  const nm = el('input'); nm.value = save.name || ''; nm.maxLength = 14; nm.placeholder = 'Sıralamadaki adın'; nm.onchange = () => { save.name = nm.value; persist(); $('nameIn').value = nm.value; loadBoard(); };
+  list.textContent = 'Yükleniyor…';
+  try {
+    const rows = window.SUPA?.url ? await (await supa(`?day=eq.${today()}&select=name,score&order=score.desc&limit=100`)).json() : await Net.board(today(), myEntry()), seen = new Set();
+    list.textContent = rows.length ? '' : 'Bugün henüz skor yok. İlk sen ol.';
+    list.prepend(nm);
+    for (const r of rows) { if (seen.has(r.name) || seen.size >= 10) continue; seen.add(r.name); const row = el('div', 'row'); row.append(el('b', '', `${seen.size}. ${r.name}`), el('b', '', fmt(r.score))); list.append(row); }
+  } catch (e) { list.textContent = 'Sıralama alınamadı. İnternetini kontrol et.'; }
 }
 function progress() {
   const val = { score: score.total, dist: run.dist, drift: score.longest, kicks: run.kicks, near: run.near, runs: 1 }; let done = 0;
@@ -338,6 +362,77 @@ function progress() {
   return done;
 }
 
+
+/* ---------- tow truck jobs ---------- */
+function newJob(done, lives = 3, total = 0) {
+  const i = trackIdx + 50 + (Math.random() * 40 | 0), p = track.get(i), side = Math.random() < .5 ? -4.8 : 4.8;
+  popup('Yeni çağrı!');
+  return { i, done, lives, total, x: p.x + Math.cos(p.h) * side, z: p.z - Math.sin(p.h) * side, yaw: p.h, hooked: false, hold: 0, cond: 100, left: 45, paint: ['red', 'blue', 'yellow', 'white'][done % 4] };
+}
+function failJob(why) {
+  const t = tow; depot = null;
+  if (t.lives > 1) { tow = newJob(t.done, t.lives - 1, t.total); popup(why, true); return; }
+  save.towBest = Math.max(save.towBest || 0, t.done); persist(); tow = null; score.bank();
+  $('cTitle').textContent = 'Vardiya bitti'; $('cScore').textContent = fmt(score.total); $('cDist').textContent = fmt(run.dist) + ' m'; $('cDrift').textContent = score.longest.toFixed(1) + ' sn'; $('cCoins').textContent = '+' + fmt(t.total);
+  $('cMission').textContent = `${t.done} teslimat yaptın. Rekorun: ${save.towBest}`; show('crash');
+}
+function towStep(dt) {
+  const t = tow, dx = car.x - t.x, dz = car.z - t.z, d = Math.hypot(dx, dz) || 1;
+  let msg;
+  if (!t.hooked) {
+    t.hold = d < 7 && car.speed < 3 ? t.hold + dt : 0;
+    msg = t.hold ? `Bağlanıyor %${Math.min(100, Math.round(t.hold / 1.5 * 100))}` : `Arızalı araç ${Math.max(0, Math.round((t.i - trackIdx) * S.STEP))} m ileride. Yanında dur.`;
+    if (t.hold >= 1.5) { t.hooked = true; t.goal = trackIdx + 100 + t.done * 15; depot = { i: t.goal }; t.left = (100 + t.done * 15) * S.STEP / Math.min(30, 14 + t.done * 2); A.beep(880); }
+    else if (trackIdx > t.i + 15) { failJob('Aracı kaçırdın'); return; }
+  } else {
+    t.x = car.x - dx / d * 5.6; t.z = car.z - dz / d * 5.6; t.yaw = Math.atan2(dx, dz); t.left -= dt;
+    msg = `Servise ${Math.max(0, (t.goal - trackIdx) * S.STEP)} m, araç sağlığı %${t.cond}, ${'süre ' + Math.ceil(t.left) + ' sn'}, hak ${t.lives}`;
+    if (t.left <= 0 || t.cond <= 0) { failJob(t.cond <= 0 ? 'Araç hurda oldu' : 'Geç kaldın'); return; }
+    if (trackIdx >= t.goal) {
+      const pay = Math.round((250 + t.done * 50) * t.cond / 100) + 100;
+      earn(pay); persist(); A.beep(1040); tow = newJob(t.done + 1, t.lives, t.total + pay); popup(`Teslim edildi +${pay} ◆`); return;
+    }
+  }
+  txt('towBox', msg);
+}
+/* ---------- service building: x = away from the road, z = along it ---------- */
+let depot = null, depotParts = null;
+function buildDepot() {
+  const g = () => new Geo(), wall = g(), roof = g(), trim = g(), dark = g(), glass = g(), lamp = g(), yard = g(), sign = g(), side = g();
+  wall.box(2.2, 2.6, 0, 4, 5.2, 18); roof.box(2.1, 5.35, 0, 4.6, .3, 18.8); trim.box(.12, 4.05, 0, .2, .35, 18.1);
+  for (const z of [-5.4, -.8, 3.8]) { dark.box(.16, 1.7, z, .1, 3.4, 3.8); for (let y = .5; y < 3.4; y += .55) wall.box(.08, y, z, .06, .07, 3.6); lamp.box(-.05, 3.65, z, .25, .16, 1.2); }
+  glass.box(.15, 1.9, 7.3, .1, 2.2, 2.4);
+  yard.quad([-3, .025, -10], [0, .025, -10], [0, .025, 10], [-3, .025, 10], [0, 0, 2, 8], [0, 1, 0]);
+  sign.quad([-.1, 5.6, -5], [-.1, 5.6, 5], [-.1, 8.1, 5], [-.1, 8.1, -5], [0, 1, 1, 0], [-1, 0, 0]);
+  trim.box(.6, 4, -10.5, .3, 8, .3);
+  side.quad([2.8, 6.4, -10.7], [-1.2, 6.4, -10.7], [-1.2, 8.4, -10.7], [2.8, 8.4, -10.7], [0, 1, 1, 0], [0, 0, -1]);
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128; const x = c.getContext('2d');
+  x.fillStyle = '#ff5a1f'; x.fillRect(0, 0, 512, 128); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = 'italic 900 58px "Arial Black", Arial, sans-serif'; x.fillText('ÇEKİCİ SERVİS 7/24', 256, 66, 480);
+  const tex = R.texture(c, true, false), part = (geo, o) => ({ mesh: geo.make(R), rough: .7, ...o });
+  return [part(wall, { color: [.5, .52, .55, 1] }), part(roof, { color: [.05, .05, .06, 1] }), part(trim, { color: [.9, .1, .01, 1] }), part(dark, { color: [.04, .05, .07, 1], metal: .6, rough: .4 }),
+    part(glass, { color: [.03, .1, .14, 1], metal: .8, rough: .15, emis: [1, .8, .5] }), part(lamp, { color: [1, .8, .5, 1], emis: [4, 3, 1.6] }), part(yard, { color: [.16, .16, .17, 1] }),
+    part(sign, { tex, emis: [.35, .35, .35] }), part(side, { tex, emis: [.35, .35, .35] })];
+}
+function depotDraws(out, ox, oz) {
+  if (!depot || trackIdx > depot.i + 60 || depot.i - trackIdx > 110) return;
+  const p = track.get(depot.i), model = M.mul(M.trans(p.x + Math.cos(p.h) * 10.6 - ox, 0, p.z - Math.sin(p.h) * 10.6 - oz), M.rotY(p.h));
+  for (const d of depotParts || (depotParts = buildDepot())) out.push({ ...d, model });
+}
+
+/* ---------- level and daily reward ---------- */
+const level = () => 1 + Math.floor(Math.sqrt((save.xp || 0) / 500));
+const RANKS = [[15, 'Efsane', 'gold'], [8, 'Usta', 'silver'], [4, 'Kalfa', 'blue'], [1, 'Çaylak']];
+const rank = () => RANKS.find(r => level() >= r[0])[1];
+function grantRanks() { for (const [l, , paint] of RANKS) if (paint && level() >= l && !save.own.paint.includes(paint)) save.own.paint.push(paint); }
+function earn(c) { const before = level(); save.coins += c; save.xp = (save.xp || 0) + c; grantRanks(); if (level() > before) { save.coins += 500; toast(`Seviye ${level()}! +500 ◆`); } }
+function dailyReward() {
+  const day = today(); if (save.login === day) return;
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  save.streak = save.login === y.getFullYear() * 10000 + (y.getMonth() + 1) * 100 + y.getDate() ? (save.streak || 0) + 1 : 1;
+  const gift = 200 * Math.min(7, save.streak); save.login = day; save.coins += gift; persist();
+  show('menu'); toast(`${save.streak}. gün serisi: +${fmt(gift)} ◆`);
+}
 
 /* ---------- multiplayer ---------- */
 const online = !/claude|anthropic/.test(location.hostname) && location.protocol !== 'file:';
@@ -384,7 +479,7 @@ function onNet(id, m) {
     if (p.states.length > 4) p.states.shift(); p.score = num(m.p, 1e9);
   } else if (m.t === 'end') { p.final = num(m.p, 1e9); p.score = p.final; if (screen === 'results') renderResults(); }
 }
-const MODES = { drift: 'Araba drift', race: 'Uçak yarışı', free: 'Uçak serbest' };
+const MODES = { drift: 'Araba drift', race: 'Uçak yarışı', free: 'Uçak serbest', cargo: 'Uçak kargo' };
 async function openFlight(start) {
   A.init();
   if (!models.cessna) toast('Uçak indiriliyor…');
@@ -405,7 +500,7 @@ function mpFlightFinish(time, rings, coins) {
 }
 function beginFlight(m) {
   const ids = m.ids.slice(0, MAXP);
-  mp.race = { mode: m.mode, seed: num(m.seed), map: m.map, ids, slot: Math.max(0, ids.indexOf(mp.net.id)), end: m.mode === 'race' ? performance.now() + 363000 : Infinity };
+  mp.race = { mode: m.mode, seed: num(m.seed), map: m.map, ids, slot: Math.max(0, ids.indexOf(mp.net.id)), end: m.mode !== 'free' ? performance.now() + 363000 : Infinity };
   for (const p of mp.players.values()) { p.states = []; p.score = 0; p.final = null; p.fpos = null; }
   openFlight(() => {
     if (!mp || !mp.race) return;
@@ -483,7 +578,7 @@ function finishRace() {
 }
 function renderResults() {
   const list = $('rList'); list.textContent = '';
-  const air = mp && mp.last && mp.last.mode === 'race', show_ = v => !air ? fmt(v) : v > 1000 ? `${((1e7 - v) / 100).toFixed(1)} sn` : `${v}/${flight.RINGS} halka`;
+  const cargo = mp && mp.last && mp.last.mode === 'cargo', air = cargo || (mp && mp.last && mp.last.mode === 'race'), show_ = v => !air ? fmt(v) : v > 1000 ? `${((1e7 - v) / 100).toFixed(1)} sn` : cargo ? `${v}/8 paket` : `${v}/${flight.RINGS} halka`;
   ranking().forEach((r, i) => { const row = el('div', 'row'); row.append(el('b', '', `${i + 1}. ${r.name}${r.me ? ' (sen)' : ''}`), el('b', '', r.done ? show_(r.score) : show_(r.score) + ' …')); list.append(row); });
 }
 function renderLobby() {
@@ -521,6 +616,11 @@ addEventListener('pagehide', () => { if (mp) mp.net.send({ t: 'bye' }); });
 
 /* ---------- menus ---------- */
 function show(name) {
+  if (name !== 'market') endPreview();
+  if (name === 'menu') { towMode = false; daily = false; tow = null; $('mLvl').textContent = `${level()} ${rank()}`; }
+  if (name === 'crash') $('btnDare').hidden = !daily;
+  if (name === 'board') loadBoard();
+  $('towBox').hidden = !(name === 'play' && tow);
   screen = name;
   document.querySelectorAll('.screen').forEach(e => e.hidden = e.id !== name);
   $('hud').hidden = !(name === 'play');
@@ -567,21 +667,34 @@ async function useCar(id) {
   catch (e) { toast('Araba indirilemedi, tekrar dene'); return; }
   if (save.sel.car === id) { newSpec(); toast(CARS[id].name + ' hazır'); }
 }
+function wear(cat, id) {
+  const changed = save.sel[cat] !== id; save.sel[cat] = id; persist();
+  if (cat === 'car') { useCar(id); return; }
+  if (cat === 'map' && changed) newWorld();
+  show('market');
+}
+function endPreview() {
+  if (!pv) return; const { cat, old } = pv; save.sel[cat] = old; pv = null;
+  if (cat === 'map') newWorld(); if (cat === 'car') newSpec();
+}
+function renderBuy() {
+  const bar = $('pvBar'); bar.hidden = !pv; if (!pv) return;
+  const it = item(pv.cat, pv.id); $('pvName').textContent = it[1];
+  $('pvBuy').textContent = `Satın al ${fmt(it[3])} ◆`;
+  $('pvBuy').onclick = () => { if (!buy(it[3])) return; save.own[pv.cat].push(pv.id); pv = null; persist(); show('market'); };
+}
 function renderMarket() {
+  renderBuy();
   const tabs = $('tabs'); tabs.textContent = '';
-  for (const k in SHOP) { const b = el('button', k === tab ? 'sel' : '', SHOP[k].title); b.onclick = () => { tab = k; renderMarket(); }; tabs.append(b); }
+  for (const k in SHOP) { const b = el('button', k === tab ? 'sel' : '', SHOP[k].title); b.onclick = () => { endPreview(); tab = k; show('market'); }; tabs.append(b); }
   const grid = $('shopGrid'); grid.textContent = '';
   for (const [id, name, color, price, sub] of SHOP[tab].items) {
-    const owned = price === 0 || save.own[tab].includes(id), sel = save.sel[tab] === id, b = el('button', 'card' + (sel ? ' sel' : ''));
+    const owned = price === 0 || save.own[tab].includes(id), trying = pv && pv.cat === tab && pv.id === id;
+    const sel = (pv && pv.cat === tab ? pv.old : save.sel[tab]) === id, b = el('button', 'card' + (sel || trying ? ' sel' : ''));
     if (tab !== 'map' && tab !== 'car') { const sw = el('span', 'swatch' + (color ? '' : ' none')); if (color) sw.style.background = '#' + color; b.append(sw); }
     b.append(el('b', '', name)); if (sub) b.append(el('small', '', sub));
-    b.append(el('em', '', sel ? 'Takılı' : owned ? 'Kullan' : fmt(price) + ' ◆'));
-    b.onclick = () => {
-      if (!owned) { if (!buy(price)) return; save.own[tab].push(id); }
-      const changed = (tab === 'map' || tab === 'car') && save.sel[tab] !== id; save.sel[tab] = id; persist();
-      if (tab === 'car') { useCar(id); return; }
-      if (changed) newWorld(); show('market');
-    };
+    b.append(el('em', '', sel ? 'Takılı' : owned ? 'Kullan' : trying ? 'Önizleniyor' : fmt(price) + ' ◆'));
+    b.onclick = () => { if (owned) { endPreview(); wear(tab, id); } else { endPreview(); pv = { cat: tab, id, old: save.sel[tab] }; wear(tab, id); } };
     grid.append(b);
   }
 }
@@ -612,7 +725,7 @@ function renderSettings() {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-go]'); if (!b) return;
   A.init(); const go = b.dataset.go;
-  if (go === 'flyfree' || go === 'flyrace') return flySolo(go === 'flyfree' ? 'free' : 'race');
+  if (go === 'flyfree' || go === 'flyrace' || go === 'flycargo') return flySolo({ flyfree: 'free', flyrace: 'race', flycargo: 'cargo' }[go]);
   if (go === 'frestart') return flySolo(lastSolo);
   if (go === 'fresume') return show('fly');
   if (go === 'fpausebtn') return show('fpause');
@@ -653,7 +766,11 @@ function loop(now) {
     await getModel('challenger', k => $('loadBar').style.width = k * 100 + '%');
     if (save.sel.car !== 'challenger') { $('loadText').textContent = 'Araban hazırlanıyor…'; await getModel(save.sel.car, k => $('loadBar').style.width = k * 100 + '%').catch(() => {}); }
     flight = Flight({ R, A, $, save, persist, keys, fmt, popup, result: flightResult, mpFinish: mpFlightFinish, mp: () => mp, tex: k => world.tex[k], planeModel: () => models.cessna });
-    newWorld(); show('menu');
+    newWorld(); show('menu'); dailyReward(); grantRanks();
+    $('btnDaily').onclick = () => { daily = true; towMode = false; startRun(); };
+    $('btnDare').onclick = () => { const link = `${location.origin}${location.pathname}?gun=${today()}&hedef=${lastScore}`, text = `Sonsuz Viraj günün yolunda ${fmt(lastScore)} puan yaptım, geçebilir misin? ${link}`; (navigator.share ? navigator.share({ text }) : navigator.clipboard.writeText(text).then(() => toast('Kopyalandı'))).catch(() => {}); };
+    const q = new URLSearchParams(location.search); if (Number(q.get('gun')) === today()) toast(`Arkadaşının hedefi: ${fmt(Number(q.get('hedef')) || 0)}. Günün yolunu sür!`);
+    $('btnTow').onclick = () => { towMode = true; startRun(); };
     const invite = new URLSearchParams(location.search).get('oda');
     if (invite) { $('codeIn').value = invite.slice(0, 6).toUpperCase(); show('lobby'); }
     requestAnimationFrame(loop);

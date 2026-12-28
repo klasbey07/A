@@ -26,7 +26,7 @@ function mqtt(url, filter, onMsg, onClose) {
         if (type === 2) { if (body[1] !== 0) { ws.close(); return; } ws.send(packet(0x82, [0, 1, ...str(filter), 0])); }
         else if (type === 9) {
           clearTimeout(to); ready = true; ping = setInterval(() => ws.readyState === 1 && ws.send(new Uint8Array([0xc0, 0])), 20000);
-          ok({ publish(topic, text) { if (ws.readyState === 1) ws.send(packet(0x30, [...str(topic), ...enc.encode(text)])); }, close() { ready = false; ws.close(); } });
+          ok({ publish(topic, text, keep) { if (ws.readyState === 1) ws.send(packet(keep ? 0x31 : 0x30, [...str(topic), ...enc.encode(text)])); }, close() { ready = false; ws.close(); } });
         } else if (type === 3 && len < 2000) { const tl = (body[0] << 8) | body[1]; onMsg(dec.decode(body.subarray(2, 2 + tl)), dec.decode(body.subarray(2 + tl))); }
       }
     };
@@ -50,5 +50,15 @@ async function open(code, onMsg, onClose) {
   }
   throw new Error('Sunucuya ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene.');
 }
-G.Net = { open };
+/* daily ranking without an account: each player leaves one retained message on the public broker */
+async function board(day, entry) {
+  const prefix = `sonsuzviraj/v1/board/${day}/`, rows = new Map();
+  const c = await mqtt(BROKERS[0], prefix + '+', (topic, text) => {
+    try { const m = JSON.parse(text); if (typeof m.name === 'string' && Number.isFinite(m.score) && m.score > 0 && m.score <= 5e6) rows.set(topic, { name: m.name.slice(0, 14), score: Math.round(m.score) }); } catch (e) {}
+  }, () => {});
+  if (entry) c.publish(prefix + entry.id, JSON.stringify(entry), true);
+  await new Promise(r => setTimeout(r, 2000)); c.close();
+  return [...rows.values()].sort((a, b) => b.score - a.score);
+}
+G.Net = { open, board };
 })(window);
