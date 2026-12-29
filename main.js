@@ -353,7 +353,7 @@ async function loadBoard() {
     const rows = window.SUPA?.url ? await (await supa(`?day=eq.${today()}&select=name,score&order=score.desc&limit=100`)).json() : await Net.board(today(), myEntry()), seen = new Set();
     list.textContent = rows.length ? '' : 'Bugün henüz skor yok. İlk sen ol.';
     list.prepend(nm);
-    for (const r of rows) { if (seen.has(r.name) || seen.size >= 10) continue; seen.add(r.name); const row = el('div', 'row'); row.append(el('b', '', `${seen.size}. ${r.name}`), el('b', '', fmt(r.score))); list.append(row); }
+    for (const r of rows) { const who = r.id || r.name + ':' + r.score; if (seen.has(who) || seen.size >= 50) continue; seen.add(who); const row = el('div', 'row'); row.append(el('b', '', `${seen.size}. ${r.name}${r.id === save.pid ? ' (sen)' : ''}`), el('b', '', fmt(r.score))); list.append(row); }
   } catch (e) { list.textContent = 'Sıralama alınamadı. İnternetini kontrol et.'; }
 }
 function progress() {
@@ -437,7 +437,7 @@ function dailyReward() {
 /* ---------- multiplayer ---------- */
 const online = !/claude|anthropic/.test(location.hostname) && location.protocol !== 'file:';
 const num = (v, lim = 1e7) => Number.isFinite(v) ? clamp(v, -lim, lim) : 0;
-const myName = () => (save.name || '').trim().slice(0, 14) || 'Sürücü';
+const myName = () => (save.name || '').trim().slice(0, 14) || 'Sürücü ' + pid().slice(0, 4);
 const hostId = () => { const c = [...mp.players].filter(([, p]) => p.owner).map(([id]) => id); if (mp.owner) return mp.net.id; return c[0] || [mp.net.id, ...mp.players.keys()].sort()[0]; };
 const hello = () => mp && mp.net.send({ t: 'hi', name: myName(), car: carId(), paint: save.sel.paint, rim: save.sel.rim, owner: mp.owner, racing: !!mp.race });
 let joining = false;

@@ -54,7 +54,7 @@ async function open(code, onMsg, onClose) {
 async function board(day, entry) {
   const prefix = `sonsuzviraj/v1/board/${day}/`, rows = new Map();
   const c = await mqtt(BROKERS[0], prefix + '+', (topic, text) => {
-    try { const m = JSON.parse(text); if (typeof m.name === 'string' && Number.isFinite(m.score) && m.score > 0 && m.score <= 5e6) rows.set(topic, { name: m.name.slice(0, 14), score: Math.round(m.score) }); } catch (e) {}
+    try { const m = JSON.parse(text); if (typeof m.name === 'string' && Number.isFinite(m.score) && m.score > 0 && m.score <= 5e6) rows.set(topic, { id: topic.slice(prefix.length), name: m.name.slice(0, 14), score: Math.round(m.score) }); } catch (e) {}
   }, () => {});
   if (entry) c.publish(prefix + entry.id, JSON.stringify(entry), true);
   await new Promise(r => setTimeout(r, 2000)); c.close();
