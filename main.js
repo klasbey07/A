@@ -6,8 +6,8 @@ const clamp = S.clamp, fmt = n => Math.round(n).toLocaleString('tr-TR');
 
 /* ---------- save ---------- */
 const KEY = 'sonsuzViraj.v1';
-const DEF = { coins: 500, up: { engine: 0, turbo: 0, tyres: 0, steering: 0, chassis: 0 }, own: { car: ['challenger'], paint: ['lime'], rim: ['stock'], smoke: ['white'], glow: ['none'], map: ['sunset'] },
-  sel: { car: 'challenger', paint: 'lime', rim: 'stock', smoke: 'white', glow: 'none', map: 'sunset' }, best: { score: 0, dist: 0, drift: 0 }, daily: null,
+const DEF = { coins: 500, up: { engine: 0, turbo: 0, tyres: 0, steering: 0, chassis: 0 }, own: { plane: ['cessna'], car: ['challenger'], paint: ['lime'], rim: ['stock'], smoke: ['white'], glow: ['none'], map: ['sunset'] },
+  sel: { plane: 'cessna', car: 'challenger', paint: 'lime', rim: 'stock', smoke: 'white', glow: 'none', map: 'sunset' }, best: { score: 0, dist: 0, drift: 0 }, daily: null,
   opt: { quality: 'auto', sound: true, assist: 'mid', steer: 'buttons', autoGas: false, cam: 0 }, gasManual: false };
 let save = JSON.parse(JSON.stringify(DEF));
 try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) { for (const k in d) if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && save[k]) Object.assign(save[k], d[k]); else save[k] = d[k]; } } catch (e) {}
@@ -27,7 +27,9 @@ const UPGRADES = [['engine', 'Motor', 'Yüksek hızda daha fazla güç'], ['turb
 const COST = [800, 1600, 3000, 5000, 8000];
 const lin = hex => [0, 2, 4].map(i => Math.pow(parseInt(hex.substr(i, 2), 16) / 255, 2.2));
 const PLANE = { file: 'cessna.bin', bytes: 2645296 };
+const PLANES = { cessna: PLANE, jet: { file: 'jet.bin', bytes: 1941682 } };
 const SHOP = {
+  plane: { title: 'Uçaklar', items: [['cessna', 'Cessna 172', null, 0, 'Pervaneli klasik'], ['jet', 'Hayalet Jet', null, 6000, 'Uçak modları için savaş jeti']] },
   car: { title: 'Arabalar', items: Object.entries(CARS).map(([k, c]) => [k, c.name, null, c.price, c.sub]) },
   paint: { title: 'Boya', items: [['stock','Fabrika',null,0],['lime','Zehir Yeşili','87e000',0],['red','Kor Kırmızı','b30f12',600],['black','Gece Siyahı','0b0b0d',600],['white','İnci Beyazı','e9e9e6',800],['orange','Lav Turuncu','f25c05',1000],['blue','Kobalt','0b3fbf',1000],['purple','Menekşe','4b148c',1500],['yellow','Yarış Sarısı','f2c200',1500],['silver','Sıvı Gümüş','9aa0a8',2500],['gold','Altın','b8862b',4000]] },
   rim: { title: 'Jant', items: [['stock','Orijinal',null,0],['gold','Altın','c99a3b',900],['red','Kırmızı','c0161b',900],['white','Beyaz','dddddd',900],['cyan','Buz Mavisi','19c3e6',1600]] },
@@ -67,7 +69,7 @@ let flight;
 const FLY = ['flymenu', 'fly', 'fpause', 'fcrash', 'fresults'];
 /* loads a car once and caches it */
 function getModel(id, onProgress) {
-  if (!loading[id]) loading[id] = loadCar(id === 'cessna' ? PLANE : CARS[id], onProgress).then(m => models[id] = m).catch(e => { delete loading[id]; throw e; });
+  if (!loading[id]) loading[id] = loadCar(PLANES[id] || CARS[id], onProgress).then(m => models[id] = m).catch(e => { delete loading[id]; throw e; });
   return loading[id];
 }
 const carId = () => models[save.sel.car] ? save.sel.car : 'challenger';
@@ -129,6 +131,35 @@ function newWorld(race) {
   smoke = []; sparks = []; skids = []; lastSkid = [null, null];
   cam.dir = car.yaw; cam.x = car.x - Math.sin(car.yaw) * 7; cam.z = car.z - Math.cos(car.yaw) * 7; cam.y = 2.6;
   world.update(trackIdx, 99);
+  resetExtras(race);
+}
+
+/* ---------- traffic and ghost ---------- */
+let traffic = [], ghost = null, rec = [];
+const GKEY = 'sonsuzViraj.ghost';
+const along = i => { const a = track.get(Math.floor(i)), b = track.get(Math.floor(i) + 1), f = i % 1; return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, h: a.h }; };
+function resetExtras(race) {
+  traffic = race || towMode ? [] : [0, 1, 2, 3].map(n => ({ i: trackIdx + 35 + n * 30, lane: LANES[(n * 3 + 1) % 4], paint: ['red', 'white', 'black', 'blue'][n] }));
+  rec = []; ghost = null; run.t = 0;
+  if (daily) try { const g = JSON.parse(localStorage.getItem(GKEY)); if (g && g.day === today()) ghost = g; } catch (e) {}
+}
+function extrasStep(dt) {
+  run.t += dt;
+  if (daily) while (rec.length <= run.t * 10) rec.push([car.x, car.z, car.yaw].map(v => Math.round(v * 100) / 100));
+  for (const t of traffic) {
+    t.i += 16 * dt / S.STEP;
+    if (t.i < trackIdx - 8) { t.i = Math.max(trackIdx + 60, ...traffic.map(o => o.i)) + 30; t.lane = LANES[Math.random() * 4 | 0]; t.hit = t.passed = false; }
+    const p = along(t.i); t.x = p.x + Math.cos(p.h) * t.lane; t.z = p.z - Math.sin(p.h) * t.lane; t.yaw = p.h;
+    const dx = car.x - t.x, dz = car.z - t.z, f = Math.abs(dx * Math.sin(p.h) + dz * Math.cos(p.h)), side = Math.abs(dx * Math.cos(p.h) - dz * Math.sin(p.h));
+    if (!t.hit && f < 4.2 && side < 1.9) { t.hit = true; car.u *= .4; score.lose(); score.total = Math.max(0, score.total - 200); cam.shake = 1; A.hit(1); popup('Çarpışma −200', true); }
+    else if (!t.hit && !t.passed && f < 3 && side < 3.4 && car.speed > 15) { t.passed = true; score.total += 150; A.beep(1200); popup('Yakın geçiş +150'); }
+  }
+}
+function extrasDraws(out, ox, oz, night) {
+  const st = (yaw, paint) => ({ yaw, paint, pitch: 0, roll: 0, delta: 0, spin: [0, 0], night, car: 'challenger', rim: 'stock' });
+  for (const t of traffic) if (t.x !== undefined && Math.hypot(t.x - car.x, t.z - car.z) < 200) carDraws(out, [t.x - ox, t.z - oz], st(t.yaw, t.paint));
+  const g = ghost && ghost.path[Math.floor(run.t * 10)];
+  if (g) { const n = out.length; carDraws(out, [g[0] - ox, g[1] - oz], { ...st(g[2], 'white'), car: ghost.car }); for (let i = n; i < out.length; i++) { out[i].color = [.4, .8, 1, .3]; out[i].blend = true; out[i].cut = 0; out[i].tex = null; } }
 }
 
 /* ---------- input ---------- */
@@ -232,6 +263,9 @@ function update(dt) {
       run.dist = Math.max(run.dist, loc.s - run.start);
     }
     if (tow) towStep(dt);
+    if (run.count <= 0) extrasStep(dt);
+    if (score.mult > (run.mult || 1) && score.chain > 0) { popup(`DRİFT KOMBO ×${score.mult}!`); A.beep(500 + score.mult * 110); }
+    run.mult = score.mult;
     effects(dt, inpNow);
     world.update(trackIdx, 1);
     hud();
@@ -288,6 +322,7 @@ function render(dt) {
   carDraws(draws, [car.x - ox, car.z - oz], { yaw: car.yaw, pitch: vis.pitch, roll: vis.roll, delta: screen === 'menu' ? .35 : car.delta, spin: vis.spin, brake: braking, night });
   if (tow && Math.hypot(tow.x - car.x, tow.z - car.z) < 250) carDraws(draws, [tow.x - ox, tow.z - oz], { yaw: tow.yaw, pitch: tow.hooked ? -.07 : 0, roll: 0, delta: 0, spin: [0, 0], night, car: 'challenger', paint: tow.paint, rim: 'stock' });
   depotDraws(draws, ox, oz);
+  extrasDraws(draws, ox, oz, night);
   const view = M.look(eye, tgt), proj = M.persp(c.fov, canvas.width / canvas.height, .4, 900);
   remoteCars(draws, ox, oz, M.mul(proj, view), night);
   /* particles */
@@ -336,6 +371,7 @@ function crash() {
   $('cTitle').textContent = rec ? 'Yeni rekor!' : 'Çarptın';
   $('cScore').textContent = fmt(score.total); $('cDist').textContent = fmt(run.dist) + ' m'; $('cDrift').textContent = score.longest.toFixed(1) + ' sn'; $('cCoins').textContent = '+' + fmt(coins);
   $('cMission').textContent = done ? `${done} görev tamamlandı. Ödülünü Görevler ekranından al.` : '';
+  if (daily && (!ghost || score.total > ghost.score)) try { localStorage.setItem(GKEY, JSON.stringify({ day: today(), score: score.total, car: carId(), path: rec.slice(0, 6000) })); } catch (e) {}
   if (daily) { lastScore = score.total; const d = today(); if (!save.dayBest || save.dayBest.day !== d || score.total > save.dayBest.score) { save.dayBest = { day: d, score: score.total }; persist(); } sendScore(); $('cMission').textContent = `Günün yolunda en iyin: ${fmt(save.dayBest.score)}`; }
   show('crash');
 }
@@ -483,7 +519,7 @@ const MODES = { drift: 'Araba drift', race: 'Uçak yarışı', free: 'Uçak serb
 async function openFlight(start) {
   A.init();
   if (!models.cessna) toast('Uçak indiriliyor…');
-  try { await getModel('cessna', k => toast(`Uçak indiriliyor… %${Math.round(k * 100)}`)); } catch (e) { toast('Uçak indirilemedi, tekrar dene'); return false; }
+  try { if (save.sel.plane !== 'cessna') await getModel(save.sel.plane); await getModel('cessna', k => toast(`Uçak indiriliyor… %${Math.round(k * 100)}`)); } catch (e) { toast('Uçak indirilemedi, tekrar dene'); return false; }
   $('toast').hidden = true; start(); return true;
 }
 let lastSolo = 'free';
@@ -691,10 +727,10 @@ function renderMarket() {
   for (const [id, name, color, price, sub] of SHOP[tab].items) {
     const owned = price === 0 || save.own[tab].includes(id), trying = pv && pv.cat === tab && pv.id === id;
     const sel = (pv && pv.cat === tab ? pv.old : save.sel[tab]) === id, b = el('button', 'card' + (sel || trying ? ' sel' : ''));
-    if (tab !== 'map' && tab !== 'car') { const sw = el('span', 'swatch' + (color ? '' : ' none')); if (color) sw.style.background = '#' + color; b.append(sw); }
+    if (tab !== 'map' && tab !== 'car' && tab !== 'plane') { const sw = el('span', 'swatch' + (color ? '' : ' none')); if (color) sw.style.background = '#' + color; b.append(sw); }
     b.append(el('b', '', name)); if (sub) b.append(el('small', '', sub));
     b.append(el('em', '', sel ? 'Takılı' : owned ? 'Kullan' : trying ? 'Önizleniyor' : fmt(price) + ' ◆'));
-    b.onclick = () => { if (owned) { endPreview(); wear(tab, id); } else { endPreview(); pv = { cat: tab, id, old: save.sel[tab] }; wear(tab, id); } };
+    b.onclick = () => { if (tab === 'plane') { if (!owned) { if (!buy(price)) return; save.own.plane.push(id); } endPreview(); save.sel.plane = id; persist(); show('market'); return; } if (owned) { endPreview(); wear(tab, id); } else { endPreview(); pv = { cat: tab, id, old: save.sel[tab] }; wear(tab, id); } };
     grid.append(b);
   }
 }
@@ -765,7 +801,7 @@ function loop(now) {
     if (!Object.hasOwn(CARS, save.sel.car)) save.sel.car = 'challenger';
     await getModel('challenger', k => $('loadBar').style.width = k * 100 + '%');
     if (save.sel.car !== 'challenger') { $('loadText').textContent = 'Araban hazırlanıyor…'; await getModel(save.sel.car, k => $('loadBar').style.width = k * 100 + '%').catch(() => {}); }
-    flight = Flight({ R, A, $, save, persist, keys, fmt, popup, result: flightResult, mpFinish: mpFlightFinish, mp: () => mp, tex: k => world.tex[k], planeModel: () => models.cessna });
+    flight = Flight({ R, A, $, save, persist, keys, fmt, popup, result: flightResult, mpFinish: mpFlightFinish, mp: () => mp, tex: k => world.tex[k], planeModel: () => models[save.sel.plane] || models.cessna });
     newWorld(); show('menu'); dailyReward(); grantRanks();
     $('btnDaily').onclick = () => { daily = true; towMode = false; startRun(); };
     $('btnDare').onclick = () => { const link = `${location.origin}${location.pathname}?gun=${today()}&hedef=${lastScore}`, text = `Sonsuz Viraj günün yolunda ${fmt(lastScore)} puan yaptım, geçebilir misin? ${link}`; (navigator.share ? navigator.share({ text }) : navigator.clipboard.writeText(text).then(() => toast('Kopyalandı'))).catch(() => {}); };

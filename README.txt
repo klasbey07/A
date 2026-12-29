@@ -21,3 +21,5 @@ alter table scores enable row level security;
 create policy oku on scores for select to anon using (true);
 create policy yaz on scores for insert to anon with check (true);
 grant select, insert on scores to anon;
+
+Jet: "Futuristic Stealth Fighter Jet", CGTrader (ürün no 8066281). Yapımcı: hkhan2387 - https://www.cgtrader.com/designers/hkhan2387
