@@ -319,7 +319,11 @@ function render(dt) {
   const draws = [];
   world.draws(draws, ox, oz, car.x, car.z, lampBuf);
   const night = !!theme.night, braking = screen === 'play' && inpNow.brake > 0;
-  carDraws(draws, [car.x - ox, car.z - oz], { yaw: car.yaw, pitch: vis.pitch, roll: vis.roll, delta: screen === 'menu' ? .35 : car.delta, spin: vis.spin, brake: braking, night });
+  const showPlane = screen === 'market' && tab === 'plane' && models[save.sel.plane];
+  if (showPlane) {
+    const k = save.sel.plane === 'jet' ? .36 : .5, root = M.mul(M.mul(M.trans(car.x - ox, 0, car.z - oz), M.rotY(car.yaw)), [k,0,0,0, 0,k,0,0, 0,0,k,0, 0,0,0,1]), hub = showPlane.wheels[0];
+    for (const p of showPlane.parts) draws.push({ mesh: p.mesh, model: p.spin ? M.mul(root, M.trans(hub[0], hub[1], hub[2])) : root, tex: p.tex, mr: p.mr, color: p.mat.color, rough: p.mat.rough, metal: Math.min(p.mat.metal, .6), car: true });
+  } else carDraws(draws, [car.x - ox, car.z - oz], { yaw: car.yaw, pitch: vis.pitch, roll: vis.roll, delta: screen === 'menu' ? .35 : car.delta, spin: vis.spin, brake: braking, night });
   if (tow && Math.hypot(tow.x - car.x, tow.z - car.z) < 250) carDraws(draws, [tow.x - ox, tow.z - oz], { yaw: tow.yaw, pitch: tow.hooked ? -.07 : 0, roll: 0, delta: 0, spin: [0, 0], night, car: 'challenger', paint: tow.paint, rim: 'stock' });
   depotDraws(draws, ox, oz);
   extrasDraws(draws, ox, oz, night);
@@ -372,23 +376,31 @@ function crash() {
   $('cScore').textContent = fmt(score.total); $('cDist').textContent = fmt(run.dist) + ' m'; $('cDrift').textContent = score.longest.toFixed(1) + ' sn'; $('cCoins').textContent = '+' + fmt(coins);
   $('cMission').textContent = done ? `${done} görev tamamlandı. Ödülünü Görevler ekranından al.` : '';
   if (daily && (!ghost || score.total > ghost.score)) try { localStorage.setItem(GKEY, JSON.stringify({ day: today(), score: score.total, car: carId(), path: rec.slice(0, 6000) })); } catch (e) {}
-  if (daily) { lastScore = score.total; const d = today(); if (!save.dayBest || save.dayBest.day !== d || score.total > save.dayBest.score) { save.dayBest = { day: d, score: score.total }; persist(); } sendScore(); $('cMission').textContent = `Günün yolunda en iyin: ${fmt(save.dayBest.score)}`; }
+  if (!tow && !mp) { if (save.rank?.day !== today() || score.total > save.rank.score) save.rank = { day: today(), score: score.total }; persist(); setTimeout(sendScore); }
+  if (daily) { lastScore = score.total; const d = today(); if (!save.dayBest || save.dayBest.day !== d || score.total > save.dayBest.score) { save.dayBest = { day: d, score: score.total }; persist(); } $('cMission').textContent = `Günün yolunda en iyin: ${fmt(save.dayBest.score)}`; }
   show('crash');
 }
 /* ---------- world ranking (optional, see config.js) ---------- */
 const supa = (q, opt = {}) => fetch(`${SUPA.url}/rest/v1/scores${q}`, { ...opt, headers: { apikey: SUPA.key, Authorization: 'Bearer ' + SUPA.key, 'Content-Type': 'application/json' } }).then(r => { if (!r.ok) throw new Error(r.status); return r; });
 const pid = () => save.pid || (save.pid = Math.random().toString(36).slice(2, 10), persist(), save.pid);
 const myEntry = () => save.dayBest?.day === today() && save.dayBest.score > 0 ? { id: pid(), name: myName(), score: save.dayBest.score } : null;
-function sendScore() { const e = myEntry(); if (!e) return; if (window.SUPA?.url) supa('', { method: 'POST', body: JSON.stringify({ day: today(), name: e.name, score: e.score }) }).catch(() => toast('Skor gönderilemedi')); else if (online) Net.board(today(), e).catch(() => toast('Skor gönderilemedi')); }
+let boardAll = false;
+const entryFor = all => { const v = Math.round(all ? save.best.score : save.rank?.day === today() ? save.rank.score : 0); return v > 0 ? { id: pid(), name: myName(), score: v } : null; };
+function sendScore() {
+  if (window.SUPA?.url) { const e = entryFor(false); if (e) supa('', { method: 'POST', body: JSON.stringify({ day: today(), name: e.name, score: e.score }) }).catch(() => toast('Skor gönderilemedi')); return; }
+  if (online) for (const all of [false, true]) { const e = entryFor(all); if (e) Net.board(all ? 'all' : today(), e).catch(() => toast('Skor gönderilemedi')); }
+}
 async function loadBoard() {
   const list = $('boardList'); list.textContent = '';
   if (!window.SUPA?.url && !online) { list.textContent = 'Sıralama bu sayfada çalışmaz, kendi sitende açılır.'; return; }
   const nm = el('input'); nm.value = save.name || ''; nm.maxLength = 14; nm.placeholder = 'Sıralamadaki adın'; nm.onchange = () => { save.name = nm.value; persist(); $('nameIn').value = nm.value; loadBoard(); };
   list.textContent = 'Yükleniyor…';
   try {
-    const rows = window.SUPA?.url ? await (await supa(`?day=eq.${today()}&select=name,score&order=score.desc&limit=100`)).json() : await Net.board(today(), myEntry()), seen = new Set();
+    const rows = window.SUPA?.url ? await (await supa(`?${boardAll ? '' : `day=eq.${today()}&`}select=name,score&order=score.desc&limit=100`)).json() : await Net.board(boardAll ? 'all' : today(), entryFor(boardAll)), seen = new Set();
     list.textContent = rows.length ? '' : 'Bugün henüz skor yok. İlk sen ol.';
-    list.prepend(nm);
+    const tabs = el('div', 'seg');
+    for (const [v, t] of [[false, 'Bugün'], [true, 'Tüm zamanlar']]) { const b = el('button', boardAll === v ? 'sel' : '', t); b.onclick = () => { boardAll = v; loadBoard(); }; tabs.append(b); }
+    list.prepend(tabs, nm);
     for (const r of rows) { const who = r.id || r.name + ':' + r.score; if (seen.has(who) || seen.size >= 50) continue; seen.add(who); const row = el('div', 'row'); row.append(el('b', '', `${seen.size}. ${r.name}${r.id === save.pid ? ' (sen)' : ''}`), el('b', '', fmt(r.score))); list.append(row); }
   } catch (e) { list.textContent = 'Sıralama alınamadı. İnternetini kontrol et.'; }
 }
@@ -475,7 +487,7 @@ const online = !/claude|anthropic/.test(location.hostname) && location.protocol 
 const num = (v, lim = 1e7) => Number.isFinite(v) ? clamp(v, -lim, lim) : 0;
 const myName = () => (save.name || '').trim().slice(0, 14) || 'Sürücü ' + pid().slice(0, 4);
 const hostId = () => { const c = [...mp.players].filter(([, p]) => p.owner).map(([id]) => id); if (mp.owner) return mp.net.id; return c[0] || [mp.net.id, ...mp.players.keys()].sort()[0]; };
-const hello = () => mp && mp.net.send({ t: 'hi', name: myName(), car: carId(), paint: save.sel.paint, rim: save.sel.rim, owner: mp.owner, racing: !!mp.race });
+const hello = () => mp && mp.net.send({ t: 'hi', name: myName(), car: carId(), plane: save.sel.plane, paint: save.sel.paint, rim: save.sel.rim, owner: mp.owner, racing: !!mp.race });
 let joining = false;
 async function joinRoom(code) {
   if (joining) return; joining = true; $('lobbyMsg').textContent = 'Bağlanıyor…';
@@ -506,6 +518,7 @@ function onNet(id, m) {
   }
   p.seen = performance.now();
   if (m.t === 'hi') {
+    p.plane = m.plane === 'jet' ? 'jet' : 'cessna'; getModel(p.plane).catch(() => {});
     p.name = String(m.name || 'Sürücü').slice(0, 14); p.car = Object.hasOwn(CARS, m.car) ? m.car : 'challenger'; getModel(p.car).catch(() => {}); p.paint = String(m.paint); p.rim = String(m.rim); p.owner = !!m.owner; p.racing = !!m.racing;
     p.tag.textContent = p.name; if (screen === 'lobby') renderLobby();
   } else if (m.t === 'start') {
@@ -706,6 +719,7 @@ async function useCar(id) {
 function wear(cat, id) {
   const changed = save.sel[cat] !== id; save.sel[cat] = id; persist();
   if (cat === 'car') { useCar(id); return; }
+  if (cat === 'plane') getModel(id).catch(() => toast('Uçak indirilemedi'));
   if (cat === 'map' && changed) newWorld();
   show('market');
 }
@@ -730,7 +744,7 @@ function renderMarket() {
     if (tab !== 'map' && tab !== 'car' && tab !== 'plane') { const sw = el('span', 'swatch' + (color ? '' : ' none')); if (color) sw.style.background = '#' + color; b.append(sw); }
     b.append(el('b', '', name)); if (sub) b.append(el('small', '', sub));
     b.append(el('em', '', sel ? 'Takılı' : owned ? 'Kullan' : trying ? 'Önizleniyor' : fmt(price) + ' ◆'));
-    b.onclick = () => { if (tab === 'plane') { if (!owned) { if (!buy(price)) return; save.own.plane.push(id); } endPreview(); save.sel.plane = id; persist(); show('market'); return; } if (owned) { endPreview(); wear(tab, id); } else { endPreview(); pv = { cat: tab, id, old: save.sel[tab] }; wear(tab, id); } };
+    b.onclick = () => { if (owned) { endPreview(); wear(tab, id); } else { endPreview(); pv = { cat: tab, id, old: save.sel[tab] }; wear(tab, id); } };
     grid.append(b);
   }
 }
@@ -750,6 +764,8 @@ function renderMissions() {
 /* refresh the list and its countdown while it is open, including across midnight */
 setInterval(() => { if (screen === 'missions') renderMissions(); }, 30000);
 const OPTS = [['quality', 'Görüntü kalitesi', [['auto', 'Otomatik'], ['low', 'Düşük'], ['mid', 'Orta'], ['high', 'Yüksek']]], ['sound', 'Ses', [[true, 'Açık'], [false, 'Kapalı']]], ['assist', 'Drift yardımı', [['low', 'Az'], ['mid', 'Orta'], ['high', 'Çok']]], ['steer', 'Dokunmatik direksiyon', [['buttons', 'Tuşlar'], ['drag', 'Kaydırma']]], ['autoGas', 'Otomatik gaz', [[true, 'Açık'], [false, 'Kapalı']]], ['cam', 'Kamera', [[0, 'Yakın'], [1, 'Uzak'], [2, 'Tepeden']]]];
+const LAYOUT = [['gap', 'Tuşlar arası boşluk', 0, 48, 10], ['lx', 'Sol tuşlar: sağa', 0, 120, 0], ['ly', 'Sol tuşlar: yukarı', 0, 140, 0], ['rx', 'Sağ tuşlar: sola', 0, 120, 0], ['ry', 'Sağ tuşlar: yukarı', 0, 140, 0]];
+function applyLayout() { for (const [k, , , , d] of LAYOUT) document.documentElement.style.setProperty('--' + k, (save.layout?.[k] ?? d) + 'px'); }
 function renderSettings() {
   const list = $('optList'); list.textContent = '';
   for (const [k, name, vals] of OPTS) {
@@ -757,6 +773,12 @@ function renderSettings() {
     for (const [v, label] of vals) { const b = el('button', save.opt[k] === v ? 'sel' : '', label); b.onclick = () => { save.opt[k] = v; persist(); if (k === 'quality') resize(); renderSettings(); }; seg.append(b); }
     list.append(row);
   }
+  for (const [k, name, min, max, d] of LAYOUT) {
+    const row = el('div', 'row opt'), r = el('input'); r.type = 'range'; r.min = min; r.max = max; r.value = save.layout?.[k] ?? d;
+    r.oninput = () => { (save.layout || (save.layout = {}))[k] = +r.value; persist(); applyLayout(); };
+    row.append(el('b', '', name), r); list.append(row);
+  }
+  const reset = el('button', 'buy', 'Tuşları sıfırla'); reset.onclick = () => { save.layout = null; persist(); applyLayout(); renderSettings(); }; list.append(reset);
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-go]'); if (!b) return;
@@ -801,8 +823,8 @@ function loop(now) {
     if (!Object.hasOwn(CARS, save.sel.car)) save.sel.car = 'challenger';
     await getModel('challenger', k => $('loadBar').style.width = k * 100 + '%');
     if (save.sel.car !== 'challenger') { $('loadText').textContent = 'Araban hazırlanıyor…'; await getModel(save.sel.car, k => $('loadBar').style.width = k * 100 + '%').catch(() => {}); }
-    flight = Flight({ R, A, $, save, persist, keys, fmt, popup, result: flightResult, mpFinish: mpFlightFinish, mp: () => mp, tex: k => world.tex[k], planeModel: () => models[save.sel.plane] || models.cessna });
-    newWorld(); show('menu'); dailyReward(); grantRanks();
+    flight = Flight({ R, A, $, save, persist, keys, fmt, popup, result: flightResult, mpFinish: mpFlightFinish, mp: () => mp, tex: k => world.tex[k], planeModel: () => models[save.sel.plane] || models.cessna, modelOf: id => models[id] || models.cessna });
+    newWorld(); show('menu'); dailyReward(); grantRanks(); applyLayout(); sendScore();
     $('btnDaily').onclick = () => { daily = true; towMode = false; startRun(); };
     $('btnDare').onclick = () => { const link = `${location.origin}${location.pathname}?gun=${today()}&hedef=${lastScore}`, text = `Sonsuz Viraj günün yolunda ${fmt(lastScore)} puan yaptım, geçebilir misin? ${link}`; (navigator.share ? navigator.share({ text }) : navigator.clipboard.writeText(text).then(() => toast('Kopyalandı'))).catch(() => {}); };
     const q = new URLSearchParams(location.search); if (Number(q.get('gun')) === today()) toast(`Arkadaşının hedefi: ${fmt(Number(q.get('hedef')) || 0)}. Günün yolunu sür!`);

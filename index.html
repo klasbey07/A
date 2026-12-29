@@ -4,7 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<style>body{margin:0;font-size:14px}[hidden]{display:none!important}</style>
+<style>body{margin:0;font-size:14px}[hidden]{display:none!important}.pads{gap:var(--gap,10px);bottom:calc(14px + env(safe-area-inset-bottom,0px) + var(--ly,0px))}
+.pads.l{left:calc(max(16px,env(safe-area-inset-left,0px)) + var(--lx,0px))}
+.pads.r{right:calc(max(16px,env(safe-area-inset-right,0px)) + var(--rx,0px));bottom:calc(14px + env(safe-area-inset-bottom,0px) + var(--ry,0px))}
+#throttle,#fBrake,#fDrop{margin-right:var(--rx,0px);margin-bottom:var(--ry,0px)}
+#fBrake,#fDrop{margin-right:calc(var(--rx,0px) + var(--gap,10px) - 10px)}
+#optList{padding-bottom:120px}#padDemo{pointer-events:none;opacity:.6}#padDemo .pads.l{display:flex}#padDemo .pads.r{display:grid}
+</style>
 </head>
 <body>
 <title>Sonsuz Viraj</title>
@@ -139,7 +145,7 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
 <div id="garage" class="screen" hidden><div class="sheet"><header><h2>Garaj</h2><button data-go="menu">Geri</button></header><div><b style="color:var(--gold)"><span class="coins"></span> ◆</b> <small id="specs"></small></div><div id="upList" class="scroll"></div></div></div>
 <div id="market" class="screen" hidden><div class="sheet"><header><h2>Market</h2><button data-go="menu">Geri</button></header><div><b style="color:var(--gold)"><span class="coins"></span> ◆</b> <small>Jetonlar sürerek kazanılır, gerçek para yoktur.</small></div><div id="tabs"></div><div id="shopGrid"></div><div id="pvBar" class="row" hidden><b id="pvName"></b><button id="pvBuy" class="buy"></button></div></div></div>
 <div id="missions" class="screen" hidden><div class="sheet"><header><h2>Günlük görevler</h2><button data-go="menu">Geri</button></header><div><b style="color:var(--gold)"><span class="coins"></span> ◆</b> <small id="misReset"></small></div><div id="misList" class="scroll"></div></div></div>
-<div id="settings" class="screen" hidden><div class="sheet"><header><h2>Ayarlar</h2><button data-go="menu">Geri</button></header><div id="optList" class="scroll"></div></div></div>
+<div id="settings" class="screen" hidden><div class="sheet"><header><h2>Ayarlar</h2><button data-go="menu">Geri</button></header><div id="optList" class="scroll"></div></div><div id="padDemo"><div class="pads l"><div class="pad">◀</div><div class="pad">▶</div></div><div class="pads r"><div class="pad">EL</div><div class="pad">DEB</div><div class="pad">FREN</div><div class="pad">GAZ</div></div></div></div>
 <div id="lobby" class="screen" hidden><div class="sheet"><header><h2>Çok oyunculu</h2><button data-go="menu">Geri</button></header><div class="scroll">
  <p id="lobbyOff" hidden>Çok oyunculu mod bu sayfada çalışmaz. Oyun dosyalarını (sonsuz-viraj.zip) kendi sitene yükleyince açılır.</p>
  <div id="lobbyJoin" class="col"><label for="nameIn">Sürücü adın</label><input id="nameIn" maxlength="14" autocomplete="nickname" placeholder="Sürücü">
@@ -199,9 +205,9 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
 <script src="gfx.js?v=3"></script>
 <script src="world.js?v=3"></script>
 <script src="audio.js?v=3"></script>
-<script src="net.js?v=11"></script>
-<script src="flight.js?v=10"></script>
+<script src="net.js?v=15"></script>
+<script src="flight.js?v=15"></script>
 <script src="config.js"></script>
-<script src="main.js?v=11"></script>
+<script src="main.js?v=15"></script>
 </body>
 </html>

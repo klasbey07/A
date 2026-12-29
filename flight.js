@@ -323,7 +323,7 @@ function Flight(app) {
 
   /* ---------- drawing ---------- */
   function planeDraws(out, model, s) {
-    const m3 = app.planeModel(); if (!m3) return;
+    const m3 = model || app.planeModel(); if (!m3) return;
     const root = M.mul(M.mul(M.mul(M.trans(s.x, s.y, s.z), M.rotY(s.yaw)), M.mul(M.trans(0, 1.4, 0), M.mul(M.rotX(-s.pitch), M.rotZ(s.roll)))), M.trans(0, -1.4, 0));
     const hub = m3.wheels[0];
     for (const p of m3.parts) {
@@ -383,7 +383,7 @@ function Flight(app) {
       let q = pl.fpos; if (!q || Math.hypot(tx - q.x, tz - q.z) > 60) q = pl.fpos = { x: tx, y: ty, z: tz, yaw: s.yaw, pitch: s.delta, roll: s.slip, prop: 0 };
       q.x += (tx - q.x) * .2; q.y += (ty - q.y) * .2; q.z += (tz - q.z) * .2; q.yaw += Math.atan2(Math.sin(s.yaw - q.yaw), Math.cos(s.yaw - q.yaw)) * .2; q.pitch += (s.delta - q.pitch) * .2; q.roll += (s.slip - q.roll) * .2; q.prop += .9;
       const x = q.x - ox, z = q.z - oz;
-      planeDraws(out, null, { x, y: q.y, z, yaw: q.yaw, pitch: q.pitch, roll: q.roll, prop: q.prop });
+      planeDraws(out, app.modelOf(pl.plane), { x, y: q.y, z, yaw: q.yaw, pitch: q.pitch, roll: q.roll, prop: q.prop });
       const y = q.y + 4, w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
       pl.tag.hidden = w <= 0;
       if (w > 0) { pl.tag.style.left = ((vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w * .5 + .5) * 100 + '%'; pl.tag.style.top = (.5 - (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w * .5) * 100 + '%'; }

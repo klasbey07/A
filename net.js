@@ -53,11 +53,18 @@ async function open(code, onMsg, onClose) {
 /* daily ranking without an account: each player leaves one retained message on the public broker */
 async function board(day, entry) {
   const prefix = `sonsuzviraj/v1/board/${day}/`, rows = new Map();
-  const c = await mqtt(BROKERS[0], prefix + '+', (topic, text) => {
-    try { const m = JSON.parse(text); if (typeof m.name === 'string' && Number.isFinite(m.score) && m.score > 0 && m.score <= 5e6) rows.set(topic, { id: topic.slice(prefix.length), name: m.name.slice(0, 14), score: Math.round(m.score) }); } catch (e) {}
-  }, () => {});
-  if (entry) c.publish(prefix + entry.id, JSON.stringify(entry), true);
-  await new Promise(r => setTimeout(r, 2000)); c.close();
+  /* both free brokers, so a player whose network blocks one of them still sees the others */
+  const res = await Promise.allSettled(BROKERS.map(async url => {
+    const c = await mqtt(url, prefix + '+', (topic, text) => {
+      try {
+        const m = JSON.parse(text), id = topic.slice(prefix.length);
+        if (typeof m.name === 'string' && Number.isFinite(m.score) && m.score > 0 && m.score <= 5e6 && !(rows.get(id)?.score >= m.score)) rows.set(id, { id, name: m.name.slice(0, 14), score: Math.round(m.score) });
+      } catch (e) {}
+    }, () => {});
+    if (entry) c.publish(prefix + entry.id, JSON.stringify(entry), true);
+    await new Promise(r => setTimeout(r, 3500)); c.close();
+  }));
+  if (res.every(r => r.status === 'rejected')) throw new Error('bağlanılamadı');
   return [...rows.values()].sort((a, b) => b.score - a.score);
 }
 G.Net = { open, board };
