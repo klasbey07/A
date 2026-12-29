@@ -19,17 +19,19 @@ if (!save.gasManual) { save.opt.autoGas = false; save.gasManual = true; persist(
 
 /* ---------- catalogue ---------- */
 const CARS = {
-  challenger: { name: 'Challenger Hellcat', file: 'car.bin', bytes: 5795480, price: 0, sub: 'Dengeli ve güçlü', tune: {} },
-  mustang: { name: 'Mustang Cobra R', file: 'mustang.bin', bytes: 10174584, price: 4000, sub: 'Hafif, arkası oynak', tune: { mass: .9, power: .88, force: .95, gripR: .94 } },
-  supra: { name: 'GR Supra ADRO', file: 'supra.bin', bytes: 13499280, price: 7000, sub: 'Çevik, geniş açılı', tune: { mass: .87, power: .92, gripF: 1.07, gripR: 1.03, lock: 1.08 } }
+  challenger: { name: 'Canavar V8', file: 'car.bin', bytes: 5517692, price: 0, sub: 'Dengeli ve güçlü', tune: {} },
+  mustang: { name: 'Yılan R', file: 'mustang.bin', bytes: 9768032, price: 4000, sub: 'Hafif, arkası oynak', tune: { mass: .9, power: .88, force: .95, gripR: .94 } },
+  supra: { name: 'Gece Şahini', file: 'supra.bin', bytes: 13179960, price: 7000, sub: 'Çevik, geniş açılı', tune: { mass: .87, power: .92, gripF: 1.07, gripR: 1.03, lock: 1.08 } },
+  gto: { name: 'Klasik Kaslı ’65', file: 'gto.bin', bytes: 1315392, price: 5500, sub: 'Ağır, güçlü, arkası kayar', tune: { mass: 1.05, power: 1.03, gripR: .93 } },
+  yildirim: { name: 'Yıldırım GT', file: 'gt2000.bin', bytes: 7001036, price: 10000, sub: 'En hızlısı, yola yapışık', tune: { mass: .95, power: 1.08, force: 1.05, gripF: 1.08, gripR: 1.05 } }
 };
 const UPGRADES = [['engine', 'Motor', 'Yüksek hızda daha fazla güç'], ['turbo', 'Süperşarj', 'Daha sert hızlanma, daha kolay patinaj'], ['tyres', 'Lastik', 'Yol tutuşu ve viraj hızı'], ['steering', 'Açı kiti', 'Daha büyük direksiyon açısı'], ['chassis', 'Şasi', 'Daha sert darbelere dayanır']];
 const COST = [800, 1600, 3000, 5000, 8000];
 const lin = hex => [0, 2, 4].map(i => Math.pow(parseInt(hex.substr(i, 2), 16) / 255, 2.2));
-const PLANE = { file: 'cessna.bin', bytes: 2645296 };
-const PLANES = { cessna: PLANE, jet: { file: 'jet.bin', bytes: 1941682 } };
+const PLANE = { file: 'cessna.bin', bytes: 2645160 };
+const PLANES = { cessna: PLANE, jet: { file: 'jet.bin', bytes: 1941682 }, f104: { file: 'f104.bin', bytes: 3015872 }, b747: { file: 'b747.bin', bytes: 979000 } };
 const SHOP = {
-  plane: { title: 'Uçaklar', items: [['cessna', 'Cessna 172', null, 0, 'Pervaneli klasik'], ['jet', 'Hayalet Jet', null, 6000, 'Uçak modları için savaş jeti']] },
+  plane: { title: 'Uçaklar', items: [['cessna', 'Pervaneli Klasik', null, 0, 'Sakin ve kolay'], ['jet', 'Hayalet Jet', null, 6000, 'Uçak modları için savaş jeti'], ['f104', 'Ok Jet', null, 9000, 'En hızlısı, ince kanatlı'], ['b747', 'Jumbo Jet', null, 12000, 'Dev yolcu uçağı, ağır ve sakin']] },
   car: { title: 'Arabalar', items: Object.entries(CARS).map(([k, c]) => [k, c.name, null, c.price, c.sub]) },
   paint: { title: 'Boya', items: [['stock','Fabrika',null,0],['lime','Zehir Yeşili','87e000',0],['red','Kor Kırmızı','b30f12',600],['black','Gece Siyahı','0b0b0d',600],['white','İnci Beyazı','e9e9e6',800],['orange','Lav Turuncu','f25c05',1000],['blue','Kobalt','0b3fbf',1000],['purple','Menekşe','4b148c',1500],['yellow','Yarış Sarısı','f2c200',1500],['silver','Sıvı Gümüş','9aa0a8',2500],['gold','Altın','b8862b',4000]] },
   rim: { title: 'Jant', items: [['stock','Orijinal',null,0],['gold','Altın','c99a3b',900],['red','Kırmızı','c0161b',900],['white','Beyaz','dddddd',900],['cyan','Buz Mavisi','19c3e6',1600]] },
@@ -321,7 +323,7 @@ function render(dt) {
   const night = !!theme.night, braking = screen === 'play' && inpNow.brake > 0;
   const showPlane = screen === 'market' && tab === 'plane' && models[save.sel.plane];
   if (showPlane) {
-    const k = save.sel.plane === 'jet' ? .36 : .5, root = M.mul(M.mul(M.trans(car.x - ox, 0, car.z - oz), M.rotY(car.yaw)), [k,0,0,0, 0,k,0,0, 0,0,k,0, 0,0,0,1]), hub = showPlane.wheels[0];
+    const k = { jet: .36, f104: .34, b747: .24 }[save.sel.plane] || .5, root = M.mul(M.mul(M.trans(car.x - ox, 0, car.z - oz), M.rotY(car.yaw)), [k,0,0,0, 0,k,0,0, 0,0,k,0, 0,0,0,1]), hub = showPlane.wheels[0];
     for (const p of showPlane.parts) draws.push({ mesh: p.mesh, model: p.spin ? M.mul(root, M.trans(hub[0], hub[1], hub[2])) : root, tex: p.tex, mr: p.mr, color: p.mat.color, rough: p.mat.rough, metal: Math.min(p.mat.metal, .6), car: true });
   } else carDraws(draws, [car.x - ox, car.z - oz], { yaw: car.yaw, pitch: vis.pitch, roll: vis.roll, delta: screen === 'menu' ? .35 : car.delta, spin: vis.spin, brake: braking, night });
   if (tow && Math.hypot(tow.x - car.x, tow.z - car.z) < 250) carDraws(draws, [tow.x - ox, tow.z - oz], { yaw: tow.yaw, pitch: tow.hooked ? -.07 : 0, roll: 0, delta: 0, spin: [0, 0], night, car: 'challenger', paint: tow.paint, rim: 'stock' });
@@ -518,7 +520,7 @@ function onNet(id, m) {
   }
   p.seen = performance.now();
   if (m.t === 'hi') {
-    p.plane = m.plane === 'jet' ? 'jet' : 'cessna'; getModel(p.plane).catch(() => {});
+    p.plane = Object.hasOwn(PLANES, m.plane) ? m.plane : 'cessna'; getModel(p.plane).catch(() => {});
     p.name = String(m.name || 'Sürücü').slice(0, 14); p.car = Object.hasOwn(CARS, m.car) ? m.car : 'challenger'; getModel(p.car).catch(() => {}); p.paint = String(m.paint); p.rim = String(m.rim); p.owner = !!m.owner; p.racing = !!m.racing;
     p.tag.textContent = p.name; if (screen === 'lobby') renderLobby();
   } else if (m.t === 'start') {
@@ -764,8 +766,47 @@ function renderMissions() {
 /* refresh the list and its countdown while it is open, including across midnight */
 setInterval(() => { if (screen === 'missions') renderMissions(); }, 30000);
 const OPTS = [['quality', 'Görüntü kalitesi', [['auto', 'Otomatik'], ['low', 'Düşük'], ['mid', 'Orta'], ['high', 'Yüksek']]], ['sound', 'Ses', [[true, 'Açık'], [false, 'Kapalı']]], ['assist', 'Drift yardımı', [['low', 'Az'], ['mid', 'Orta'], ['high', 'Çok']]], ['steer', 'Dokunmatik direksiyon', [['buttons', 'Tuşlar'], ['drag', 'Kaydırma']]], ['autoGas', 'Otomatik gaz', [[true, 'Açık'], [false, 'Kapalı']]], ['cam', 'Kamera', [[0, 'Yakın'], [1, 'Uzak'], [2, 'Tepeden']]]];
-const LAYOUT = [['gap', 'Tuşlar arası boşluk', 0, 48, 10], ['lx', 'Sol tuşlar: sağa', 0, 120, 0], ['ly', 'Sol tuşlar: yukarı', 0, 140, 0], ['rx', 'Sağ tuşlar: sola', 0, 120, 0], ['ry', 'Sağ tuşlar: yukarı', 0, 140, 0]];
-function applyLayout() { for (const [k, , , , d] of LAYOUT) document.documentElement.style.setProperty('--' + k, (save.layout?.[k] ?? d) + 'px'); }
+/* touch buttons: positions are stored as a fraction of the screen (button centre), so rotating keeps them on screen */
+const PADS = { car: [['left', '[data-pad=left]', '◀'], ['right', '[data-pad=right]', '▶'], ['hand', '#btnHand', 'EL FRENİ'], ['kick', '#btnKick', 'DEBRİYAJ'], ['brake', '#btnBrake', 'FREN'], ['gas', '#btnGas', 'GAZ']], fly: [['thr', '#throttle', 'GAZ KOLU'], ['fbrake', '#fBrake', 'FREN'], ['fdrop', '#fDrop', 'BIRAK']] };
+function place(e, pos) { Object.assign(e.style, pos ? { position: 'fixed', left: pos[0] * 100 + '%', top: pos[1] * 100 + '%', right: 'auto', bottom: 'auto', margin: '0', translate: '-50% -50%' } : { position: '', left: '', top: '', right: '', bottom: '', margin: '', translate: '' }); }
+function applyLayout() {
+  for (const [k, sel] of [...PADS.car, ...PADS.fly]) {
+    const e = document.querySelector(sel); if (e.dataset.css === undefined) e.dataset.css = e.getAttribute('style') || '';
+    e.setAttribute('style', e.dataset.css); if (save.pads?.[k]) place(e, save.pads[k]);
+  }
+}
+function defaultPos(k) {
+  const W = innerWidth, H = innerHeight, s = Math.max(62, Math.min(92, Math.min(W, H) * .13)), th = Math.min(220, H * .46), low = H - 14 - s / 2, up = low - s - 10, r = W - 16 - s / 2;
+  const [x, y] = { left: [16 + s / 2, low], right: [26 + s * 1.5, low], hand: [r - s - 10, up], kick: [r, up], brake: [r - s - 10, low], gas: [r, low], thr: [W - 48, H - 14 - th / 2], fbrake: [W - 98 - s / 2, low], fdrop: [W - 98 - s / 2, H - 120 - s / 2] }[k];
+  return [x / W, y / H];
+}
+function editPads(group) {
+  $('padEdit')?.remove();
+  const box = el('div'); box.id = 'padEdit';
+  const bar = el('div', 'bar2'), btn = (t, fn, sel) => { const b = el('button', sel ? 'sel' : '', t); b.onclick = fn; bar.append(b); };
+  btn('Araba', () => editPads('car'), group === 'car'); btn('Uçak', () => editPads('fly'), group === 'fly');
+  btn('Sıfırla', () => { for (const [k] of PADS[group]) delete save.pads?.[k]; persist(); applyLayout(); editPads(group); });
+  btn('Bitti', () => box.remove());
+  box.append(bar, el('p', '', 'Tuşu basılı tut ve istediğin yere sürükle.'));
+  for (const [k, , label] of PADS[group]) {
+    const d = el('div', 'pad' + (k === 'thr' ? ' lever' : ''), label); place(d, save.pads?.[k] || defaultPos(k)); box.append(d);
+    d.onpointerdown = e => {
+      e.preventDefault(); d.setPointerCapture(e.pointerId); d.classList.add('on');
+      const r = d.getBoundingClientRect(), gx = e.clientX - r.left - r.width / 2, gy = e.clientY - r.top - r.height / 2;
+      d.onpointermove = m => {
+        const x = Math.max(r.width / 2, Math.min(innerWidth - r.width / 2, m.clientX - gx)), y = Math.max(r.height / 2, Math.min(innerHeight - r.height / 2, m.clientY - gy));
+        (save.pads || (save.pads = {}))[k] = [x / innerWidth, y / innerHeight]; place(d, save.pads[k]);
+      };
+      d.onpointerup = d.onpointercancel = () => {
+        d.onpointermove = null; d.classList.remove('on');
+        /* pin the whole group, so moving one button never shifts the others */
+        for (const [key] of PADS[group]) (save.pads || (save.pads = {}))[key] ||= defaultPos(key);
+        persist(); applyLayout();
+      };
+    };
+  }
+  document.body.append(box);
+}
 function renderSettings() {
   const list = $('optList'); list.textContent = '';
   for (const [k, name, vals] of OPTS) {
@@ -773,12 +814,7 @@ function renderSettings() {
     for (const [v, label] of vals) { const b = el('button', save.opt[k] === v ? 'sel' : '', label); b.onclick = () => { save.opt[k] = v; persist(); if (k === 'quality') resize(); renderSettings(); }; seg.append(b); }
     list.append(row);
   }
-  for (const [k, name, min, max, d] of LAYOUT) {
-    const row = el('div', 'row opt'), r = el('input'); r.type = 'range'; r.min = min; r.max = max; r.value = save.layout?.[k] ?? d;
-    r.oninput = () => { (save.layout || (save.layout = {}))[k] = +r.value; persist(); applyLayout(); };
-    row.append(el('b', '', name), r); list.append(row);
-  }
-  const reset = el('button', 'buy', 'Tuşları sıfırla'); reset.onclick = () => { save.layout = null; persist(); applyLayout(); renderSettings(); }; list.append(reset);
+  const edit = el('button', 'buy', 'Tuşların yerini ayarla'); edit.onclick = () => editPads('car'); list.prepend(edit);
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-go]'); if (!b) return;

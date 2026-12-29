@@ -4,17 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<style>body{margin:0;font-size:14px}[hidden]{display:none!important}.pads{gap:var(--gap,10px);bottom:calc(14px + env(safe-area-inset-bottom,0px) + var(--ly,0px))}
-.pads.l{left:calc(max(16px,env(safe-area-inset-left,0px)) + var(--lx,0px))}
-.pads.r{right:calc(max(16px,env(safe-area-inset-right,0px)) + var(--rx,0px));bottom:calc(14px + env(safe-area-inset-bottom,0px) + var(--ry,0px))}
-#throttle,#fBrake,#fDrop{margin-right:var(--rx,0px);margin-bottom:var(--ry,0px)}
-#fBrake,#fDrop{margin-right:calc(var(--rx,0px) + var(--gap,10px) - 10px)}
-#optList{padding-bottom:120px}#padDemo{pointer-events:none;opacity:.6}#padDemo .pads.l{display:flex}#padDemo .pads.r{display:grid}
+<style>body{margin:0;font-size:14px}[hidden]{display:none!important}#padEdit{position:fixed;inset:0;z-index:50;background:rgba(12,12,16,.93);color:#fff;touch-action:none;user-select:none;text-align:center}
+#padEdit .bar2{display:flex;gap:8px;justify-content:center;padding:calc(12px + env(safe-area-inset-top,0px)) 8px 0}
+#padEdit .bar2 button.sel{border-color:var(--acc)}
+#padEdit .pad{display:flex;touch-action:none;cursor:grab;font-size:14px}
+#padEdit .lever{width:64px;height:min(220px,46vh);border-radius:12px}
 </style>
 </head>
 <body>
 <title>Sonsuz Viraj</title>
-<meta name="claude:search" content="Hellcat ile sonsuz yolda oynanan 3D tarayıcı drift oyunu. Ana menü, garaj yükseltmeleri, market, görevler ve haritalar içerir; telefon, tablet ve bilgisayarda oynanır. Endless drift racing game.">
+<meta name="claude:search" content="Kaslı bir arabayla sonsuz yolda oynanan 3D tarayıcı drift oyunu. Ana menü, garaj yükseltmeleri, market, görevler ve haritalar içerir; telefon, tablet ve bilgisayarda oynanır. Endless drift racing game.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,500;0,700;1,700&family=Barlow:wght@400;600&display=swap">
 <style>
@@ -145,7 +144,7 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
 <div id="garage" class="screen" hidden><div class="sheet"><header><h2>Garaj</h2><button data-go="menu">Geri</button></header><div><b style="color:var(--gold)"><span class="coins"></span> ◆</b> <small id="specs"></small></div><div id="upList" class="scroll"></div></div></div>
 <div id="market" class="screen" hidden><div class="sheet"><header><h2>Market</h2><button data-go="menu">Geri</button></header><div><b style="color:var(--gold)"><span class="coins"></span> ◆</b> <small>Jetonlar sürerek kazanılır, gerçek para yoktur.</small></div><div id="tabs"></div><div id="shopGrid"></div><div id="pvBar" class="row" hidden><b id="pvName"></b><button id="pvBuy" class="buy"></button></div></div></div>
 <div id="missions" class="screen" hidden><div class="sheet"><header><h2>Günlük görevler</h2><button data-go="menu">Geri</button></header><div><b style="color:var(--gold)"><span class="coins"></span> ◆</b> <small id="misReset"></small></div><div id="misList" class="scroll"></div></div></div>
-<div id="settings" class="screen" hidden><div class="sheet"><header><h2>Ayarlar</h2><button data-go="menu">Geri</button></header><div id="optList" class="scroll"></div></div><div id="padDemo"><div class="pads l"><div class="pad">◀</div><div class="pad">▶</div></div><div class="pads r"><div class="pad">EL</div><div class="pad">DEB</div><div class="pad">FREN</div><div class="pad">GAZ</div></div></div></div>
+<div id="settings" class="screen" hidden><div class="sheet"><header><h2>Ayarlar</h2><button data-go="menu">Geri</button></header><div id="optList" class="scroll"></div></div></div>
 <div id="lobby" class="screen" hidden><div class="sheet"><header><h2>Çok oyunculu</h2><button data-go="menu">Geri</button></header><div class="scroll">
  <p id="lobbyOff" hidden>Çok oyunculu mod bu sayfada çalışmaz. Oyun dosyalarını (sonsuz-viraj.zip) kendi sitene yükleyince açılır.</p>
  <div id="lobbyJoin" class="col"><label for="nameIn">Sürücü adın</label><input id="nameIn" maxlength="14" autocomplete="nickname" placeholder="Sürücü">
@@ -159,7 +158,7 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
 </div></div></div>
 <div id="results" class="screen center" hidden><div class="dialog"><h2>Yarış bitti</h2><div id="rList"></div><small id="rCoins"></small><button class="primary" data-go="lobby">Odaya dön</button><button data-go="menu">Ana menü</button></div></div>
 <div id="flymenu" class="screen" hidden><div class="sheet"><header><h2>Uçuş <small>sürüm 3</small></h2><button data-go="menu">Geri</button></header><div class="scroll">
- <p>Cessna 172 Skyhawk</p>
+ <p>Seçtiğin uçakla uç</p>
  <button class="primary" data-go="flyfree">Serbest uçuş</button><button class="primary" data-go="flyrace">Halka yarışı</button><button class="primary" data-go="flycargo">Kargo teslimatı</button><button data-go="lobby">Çok oyunculu</button>
  <small>Halka yarışında en iyi süren: <b id="airBest">–</b></small>
  <p><small><b>Telefon:</b> Sol tarafta parmağını basıp sürükle: aşağı çekince burun kalkar, sağa sola çekince yatar. Sağdaki kol gazdır.<br><b>Klavye:</b> S/↓ burnu kaldırır, W/↑ indirir, A/D yatırır, Q/E dümen, R/F gaz, Boşluk fren, C kamera.<br><b>Kalkış:</b> Gazı sonuna kadar aç, hız 100 km/s olunca burnu kaldır. <b>İniş:</b> Gazı kıs, düz ve yavaş alçal.</small></p>
@@ -171,7 +170,7 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
  <p><b>Telefon:</b> Soldan direksiyon, sağdan fren, el freni ve debriyaj tekmesi. Gaza sağ alttaki GAZ tuşuyla sen basarsın; istersen Ayarlar'dan otomatik gazı açabilirsin. Yatay tutman önerilir.</p>
  <p><b>Drift:</b> Virajdan önce direksiyonu kır ve debriyaj tekmesi at. Kayış açısını gazla koru. Uzun drift çarpanı büyütür, bariyere yakın kaymak puanı ikiye katlar.</p>
  <p><b>Çarpma:</b> Bariyere hafif sürtmek zinciri bozar, sert vurmak turu bitirir.</p>
- <p><small>Araba modelleri: Ddiaz Design (sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0. “2015 Dodge Challenger SRT Hellcat LB★WORKS”, “2000 Ford Mustang SVT Cobra R” (skfb.ly/pRzv9), “2025 Toyota GR Supra ADRO Widebody Kit” (skfb.ly/pRzT9). Futuristic Stealth Fighter Jet: hkhan2387 (cgtrader.com/designers/hkhan2387). Cessna 172 Skyhawk: Teemu_D (skfb.ly/pRrTL), CC BY 4.0. Köy ve çiftlik binaları: KayKit (Kay Lousberg), fabrika: Kenney, ikisi de CC0. Modeller oyun için dönüştürüldü. Araba modelleri ticari kullanılamaz. Marka adları sahiplerine aittir.</small></p>
+ <p><small>Araba modelleri: Ddiaz Design (sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0; ticari kullanılamaz. Savaş jeti: hkhan2387 (cgtrader.com/designers/hkhan2387). Uçaklar: Teemu_D (skfb.ly/pRrTL), zairiq-zairiq-123-pixar-cars-bfdi (skfb.ly/pQYWQ), Mikhail_Zelenov (skfb.ly/ovIRP), CC BY 4.0 (creativecommons.org/licenses/by/4.0). Köy ve çiftlik binaları: KayKit (Kay Lousberg), fabrika: Kenney, CC0. Modeller oyun için dönüştürüldü, rozet ve plakalar kaldırıldı.</small></p>
 </div></div></div>
 <div id="board" class="screen" hidden><div class="sheet"><header><h2>Bugünün en iyileri</h2><button data-go="menu">Geri</button></header><div id="boardList" class="scroll"></div></div></div>
 <div id="pause" class="screen center" hidden><div class="dialog"><h2 id="pTitle">Duraklatıldı</h2><button class="primary" data-go="resume">Devam et</button><button id="pRestart" data-go="restart">Yeniden başlat</button><button id="pMenu" data-go="menu">Ana menü</button></div></div>
@@ -206,8 +205,8 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
 <script src="world.js?v=3"></script>
 <script src="audio.js?v=3"></script>
 <script src="net.js?v=15"></script>
-<script src="flight.js?v=15"></script>
+<script src="flight.js?v=17"></script>
 <script src="config.js"></script>
-<script src="main.js?v=15"></script>
+<script src="main.js?v=19"></script>
 </body>
 </html>

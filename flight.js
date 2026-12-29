@@ -232,9 +232,9 @@ function Flight(app) {
     const p = plane;
     p.throttle = inp.throttle;
     const sp = Math.sin(p.pitch);
-    const jet = save.sel.plane === 'jet' && !app.mp(); /* odalarda herkes eşit */
-      p.v += (p.throttle * (jet ? 10 : 6.2) - (jet ? .0008 : .00115) * p.v * p.v - 7.5 * sp - (p.ground ? .7 + inp.brake * 9 : inp.brake * 2.5)) * dt;
-    p.v = clamp(p.v, 0, jet ? 140 : 95);
+    const jet = !app.mp() && { jet: [10, .0008, 140], f104: [13, .0007, 170], b747: [5.6, .0008, 100] }[save.sel.plane]; /* odalarda herkes eşit */
+      p.v += (p.throttle * (jet ? jet[0] : 6.2) - (jet ? jet[1] : .00115) * p.v * p.v - 7.5 * sp - (p.ground ? .7 + inp.brake * 9 : inp.brake * 2.5)) * dt;
+    p.v = clamp(p.v, 0, jet ? jet[2] : 95);
     const authority = clamp((p.v - 10) / 22, 0, 1);
     if (p.ground) {
       p.roll *= 1 - Math.min(1, dt * 8);
