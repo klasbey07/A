@@ -4,6 +4,7 @@ let ctx, master, o1, o2, o3, engF, engG, whine, whineG, sqG, sqF, gear = 1, rpm 
 function noise() { const b = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; s.start(); return s; }
 const A = {
   volume: .7, get rpm() { return rpm; }, get gear() { return gear; },
+  sleep() { if (ctx) ctx.suspend(); }, wake() { if (ctx) ctx.resume(); },
   init() {
     if (ctx) { ctx.resume(); return; }
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return; ctx = new C();

@@ -19,19 +19,19 @@ if (!save.gasManual) { save.opt.autoGas = false; save.gasManual = true; persist(
 
 /* ---------- catalogue ---------- */
 const CARS = {
-  challenger: { name: 'Canavar V8', file: 'car.bin', bytes: 5517692, price: 0, sub: 'Dengeli ve güçlü', tune: {} },
-  mustang: { name: 'Yılan R', file: 'mustang.bin', bytes: 9768032, price: 4000, sub: 'Hafif, arkası oynak', tune: { mass: .9, power: .88, force: .95, gripR: .94 } },
-  supra: { name: 'Gece Şahini', file: 'supra.bin', bytes: 13179960, price: 7000, sub: 'Çevik, geniş açılı', tune: { mass: .87, power: .92, gripF: 1.07, gripR: 1.03, lock: 1.08 } },
-  gto: { name: 'Klasik Kaslı ’65', file: 'gto.bin', bytes: 1315392, price: 5500, sub: 'Ağır, güçlü, arkası kayar', tune: { mass: 1.05, power: 1.03, gripR: .93 } },
-  yildirim: { name: 'Yıldırım GT', file: 'gt2000.bin', bytes: 7001036, price: 10000, sub: 'En hızlısı, yola yapışık', tune: { mass: .95, power: 1.08, force: 1.05, gripF: 1.08, gripR: 1.05 } }
+  challenger: { name: 'Canavar V8', file: 'car.bin', bytes: 3086441, price: 0, sub: 'Dengeli ve güçlü', tune: {} },
+  mustang: { name: 'Yılan R', file: 'mustang.bin', bytes: 4876889, price: 1500, sub: 'Hafif, arkası oynak', tune: { mass: .9, power: .88, force: .95, gripR: .94 } },
+  supra: { name: 'Gece Şahini', file: 'supra.bin', bytes: 6800491, price: 4500, sub: 'Çevik, geniş açılı', tune: { mass: .87, power: .92, gripF: 1.07, gripR: 1.03, lock: 1.08 } },
+  gto: { name: 'Klasik Kaslı ’65', file: 'gto.bin', bytes: 603841, price: 3000, sub: 'Ağır, güçlü, arkası kayar', tune: { mass: 1.05, power: 1.03, gripR: .93 } },
+  yildirim: { name: 'Yıldırım GT', file: 'gt2000.bin', bytes: 3274250, price: 8000, sub: 'En hızlısı, yola yapışık', tune: { mass: .95, power: 1.08, force: 1.05, gripF: 1.08, gripR: 1.05 } }
 };
 const UPGRADES = [['engine', 'Motor', 'Yüksek hızda daha fazla güç'], ['turbo', 'Süperşarj', 'Daha sert hızlanma, daha kolay patinaj'], ['tyres', 'Lastik', 'Yol tutuşu ve viraj hızı'], ['steering', 'Açı kiti', 'Daha büyük direksiyon açısı'], ['chassis', 'Şasi', 'Daha sert darbelere dayanır']];
 const COST = [800, 1600, 3000, 5000, 8000];
 const lin = hex => [0, 2, 4].map(i => Math.pow(parseInt(hex.substr(i, 2), 16) / 255, 2.2));
-const PLANE = { file: 'cessna.bin', bytes: 2645160 };
-const PLANES = { cessna: PLANE, jet: { file: 'jet.bin', bytes: 1941682 }, f104: { file: 'f104.bin', bytes: 3015872 }, b747: { file: 'b747.bin', bytes: 979000 } };
+const PLANE = { file: 'cessna.bin', bytes: 1871666 };
+const PLANES = { cessna: PLANE, jet: { file: 'jet.bin', bytes: 1248208 }, f104: { file: 'f104.bin', bytes: 1797514 }, b747: { file: 'b747.bin', bytes: 495192 } };
 const SHOP = {
-  plane: { title: 'Uçaklar', items: [['cessna', 'Pervaneli Klasik', null, 0, 'Sakin ve kolay'], ['jet', 'Hayalet Jet', null, 6000, 'Uçak modları için savaş jeti'], ['f104', 'Ok Jet', null, 9000, 'En hızlısı, ince kanatlı'], ['b747', 'Jumbo Jet', null, 12000, 'Dev yolcu uçağı, ağır ve sakin']] },
+  plane: { title: 'Uçaklar', items: [['cessna', 'Pervaneli Klasik', null, 0, 'Sakin ve kolay'], ['jet', 'Hayalet Jet', null, 3000, 'Uçak modları için savaş jeti'], ['f104', 'Ok Jet', null, 5000, 'En hızlısı, ince kanatlı'], ['b747', 'Jumbo Jet', null, 6500, 'Dev yolcu uçağı, ağır ve sakin']] },
   car: { title: 'Arabalar', items: Object.entries(CARS).map(([k, c]) => [k, c.name, null, c.price, c.sub]) },
   paint: { title: 'Boya', items: [['stock','Fabrika',null,0],['lime','Zehir Yeşili','87e000',0],['red','Kor Kırmızı','b30f12',600],['black','Gece Siyahı','0b0b0d',600],['white','İnci Beyazı','e9e9e6',800],['orange','Lav Turuncu','f25c05',1000],['blue','Kobalt','0b3fbf',1000],['purple','Menekşe','4b148c',1500],['yellow','Yarış Sarısı','f2c200',1500],['silver','Sıvı Gümüş','9aa0a8',2500],['gold','Altın','b8862b',4000]] },
   rim: { title: 'Jant', items: [['stock','Orijinal',null,0],['gold','Altın','c99a3b',900],['red','Kırmızı','c0161b',900],['white','Beyaz','dddddd',900],['cyan','Buz Mavisi','19c3e6',1600]] },
@@ -84,6 +84,7 @@ async function loadCar(info, onProgress) {
   const total = info.bytes, reader = res.body && res.body.getReader(); let buf;
   if (reader) { const parts = []; let n = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); n += value.length; onProgress && onProgress(Math.min(1, n / total)); } const all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; } buf = all.buffer; }
   else buf = await res.arrayBuffer();
+  if (new Uint8Array(buf, 0, 2)[0] === 0x1f) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const dv = new DataView(buf); if (dv.getUint32(0, true) !== 0x32524143) throw new Error(info.file + ' bozuk');
   const hl = dv.getUint32(4, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hl))), base = 8 + hl;
   const linearUse = new Set(); head.mats.forEach(m => { if (m.nrm != null) linearUse.add(m.nrm); if (m.mr != null) linearUse.add(m.mr); });
@@ -136,6 +137,58 @@ function newWorld(race) {
   resetExtras(race);
 }
 
+/* ---------- police chase ---------- */
+let police = null, policeMode = false;
+function policeStep(dt) {
+  const p = police; if (run.count > 0) return;
+  p.t += dt; p.d += Math.min(40, 9 + p.t * .3) * dt;
+  const last = p.trail[p.trail.length - 1];
+  if (!last || run.dist - last.d > 1) p.trail.push({ d: run.dist, x: car.x, z: car.z, yaw: car.yaw });
+  p.d = Math.max(p.d, run.dist - 90); /* never too far behind to matter */
+  while (p.trail.length > 2 && p.trail[1].d <= p.d) p.trail.shift();
+  const gap = run.dist - p.d;
+  txt('towBox', `Polis ${Math.max(0, Math.round(gap))} m geride  ·  ${Math.floor(p.t)} sn kaçtın`);
+  if (gap < 4 && p.t > 3) { crash(); $('cTitle').textContent = 'Yakalandın!'; }
+}
+function policeDraws(out, ox, oz, night) {
+  if (!police) return;
+  let x, z, yaw; const a = police.trail[0];
+  if (!a || police.d < a.d) { const back = (a ? a.d : 0) - police.d; yaw = a ? a.yaw : car.yaw; x = (a ? a.x : car.x) - Math.sin(yaw) * back; z = (a ? a.z : car.z) - Math.cos(yaw) * back; }
+  else ({ x, z, yaw } = a);
+  carDraws(out, [x - ox, z - oz], { yaw, pitch: 0, roll: 0, delta: 0, spin: [0, 0], night, car: 'challenger', paint: Math.floor(police.t * 4) % 2 ? 'red' : 'blue', rim: 'stock' });
+}
+/* ---------- career: sequential chapters, up to three stars each ---------- */
+const CAREER = [['dist', 500, 'm yol git'], ['score', 2000, 'puan topla'], ['drift', 2, 'sn kesintisiz yanla'], ['tow', 1, 'çekici teslimatı yap'], ['police', 30, 'sn polisten kaç'], ['dist', 1500, 'm yol git'],
+  ['score', 8000, 'puan topla'], ['tow', 3, 'çekici teslimatı yap'], ['drift', 4, 'sn kesintisiz yanla'], ['police', 60, 'sn polisten kaç'], ['score', 20000, 'puan topla'], ['police', 100, 'sn polisten kaç']];
+const starGoal = (g, n) => Math.ceil(g * [1, 1.5, 2][n]);
+function careerRun(r) {
+  const st = save.stars || (save.stars = []); let won = 0, open = true;
+  CAREER.forEach(([k, g], i) => {
+    if (!open) return;
+    let n = st[i] || 0; while (n < 3 && (r[k] || 0) >= starGoal(g, n)) { n++; won++; }
+    st[i] = n; open = n > 0;
+  });
+  if (won) { earn(won * 250); toast(`Kariyer: ${won} yıldız, +${fmt(won * 250)} ◆`); }
+  persist();
+}
+function renderCareer() {
+  const list = $('carList'); list.textContent = ''; let open = true;
+  CAREER.forEach(([, g, text], i) => {
+    const n = save.stars?.[i] || 0, row = el('div', 'row');
+    row.append(el('b', '', `${i + 1}. ${open ? `${fmt(starGoal(g, Math.min(n, 2)))} ${text}` : 'Kilitli'}`), el('b', '', '★'.repeat(n) + '☆'.repeat(3 - n)));
+    list.append(row); open = open && n > 0;
+  });
+}
+function horn() { A.init(); A.beep(415); A.beep(349); }
+addEventListener('keydown', e => { if (e.code === 'KeyH' && screen === 'play') horn(); });
+/* Android back button: step back inside the game, leave only from the main menu */
+addEventListener('pointerdown', () => { if (!history.state) history.pushState(1, ''); });
+addEventListener('popstate', () => {
+  if (screen === 'menu' || screen === 'loading') return;
+  history.pushState(1, '');
+  if (screen === 'play') show('pause'); else if (screen === 'fly') show('fpause'); else document.querySelector(`#${screen} [data-go=menu]`)?.click();
+});
+
 /* ---------- traffic and ghost ---------- */
 let traffic = [], ghost = null, rec = [];
 const GKEY = 'sonsuzViraj.ghost';
@@ -179,7 +232,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.code] = false; });
 const autoPause = () => { if (screen === 'play') show('pause'); if (screen === 'fly') show('fpause'); };
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; autoPause(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { autoPause(); A.sleep(); } else A.wake(); });
 const pointers = new Map();
 function refreshPads() {
   for (const k in pad) pad[k] = 0;
@@ -265,6 +318,7 @@ function update(dt) {
       run.dist = Math.max(run.dist, loc.s - run.start);
     }
     if (tow) towStep(dt);
+    if (police) policeStep(dt);
     if (run.count <= 0) extrasStep(dt);
     if (score.mult > (run.mult || 1) && score.chain > 0) { popup(`DRİFT KOMBO ×${score.mult}!`); A.beep(500 + score.mult * 110); }
     run.mult = score.mult;
@@ -327,7 +381,7 @@ function render(dt) {
     for (const p of showPlane.parts) draws.push({ mesh: p.mesh, model: p.spin ? M.mul(root, M.trans(hub[0], hub[1], hub[2])) : root, tex: p.tex, mr: p.mr, color: p.mat.color, rough: p.mat.rough, metal: Math.min(p.mat.metal, .6), car: true });
   } else carDraws(draws, [car.x - ox, car.z - oz], { yaw: car.yaw, pitch: vis.pitch, roll: vis.roll, delta: screen === 'menu' ? .35 : car.delta, spin: vis.spin, brake: braking, night });
   if (tow && Math.hypot(tow.x - car.x, tow.z - car.z) < 250) carDraws(draws, [tow.x - ox, tow.z - oz], { yaw: tow.yaw, pitch: tow.hooked ? -.07 : 0, roll: 0, delta: 0, spin: [0, 0], night, car: 'challenger', paint: tow.paint, rim: 'stock' });
-  depotDraws(draws, ox, oz);
+  depotDraws(draws, ox, oz); policeDraws(draws, ox, oz, night);
   extrasDraws(draws, ox, oz, night);
   const view = M.look(eye, tgt), proj = M.persp(c.fov, canvas.width / canvas.height, .4, 900);
   remoteCars(draws, ox, oz, M.mul(proj, view), night);
@@ -365,7 +419,7 @@ function hud() {
 function cycleCam() { save.opt.cam = (save.opt.cam + 1) % 3; persist(); }
 
 function startRun(race) {
-  A.init(); newWorld(race); tow = towMode && !race ? newJob(0) : null; run.count = 3; popup('3'); A.beep(520); pointers.clear(); refreshPads(); show('play');
+  A.init(); newWorld(race); tow = towMode && !race ? newJob(0) : null; police = policeMode && !race ? { t: 0, d: -22, trail: [] } : null; run.count = 3; popup('3'); A.beep(520); pointers.clear(); refreshPads(); show('play');
 }
 function crash() {
   score.bank();
@@ -374,6 +428,7 @@ function crash() {
   const rec = score.total > save.best.score;
   save.best.score = Math.max(save.best.score, score.total); save.best.dist = Math.max(save.best.dist, Math.round(run.dist)); save.best.drift = Math.max(save.best.drift, score.longest);
   const done = progress(); persist();
+  careerRun({ dist: run.dist, score: score.total, drift: score.longest, police: police?.t });
   $('cTitle').textContent = rec ? 'Yeni rekor!' : 'Çarptın';
   $('cScore').textContent = fmt(score.total); $('cDist').textContent = fmt(run.dist) + ' m'; $('cDrift').textContent = score.longest.toFixed(1) + ' sn'; $('cCoins').textContent = '+' + fmt(coins);
   $('cMission').textContent = done ? `${done} görev tamamlandı. Ödülünü Görevler ekranından al.` : '';
@@ -422,7 +477,7 @@ function newJob(done, lives = 3, total = 0) {
 function failJob(why) {
   const t = tow; depot = null;
   if (t.lives > 1) { tow = newJob(t.done, t.lives - 1, t.total); popup(why, true); return; }
-  save.towBest = Math.max(save.towBest || 0, t.done); persist(); tow = null; score.bank();
+  save.towBest = Math.max(save.towBest || 0, t.done); careerRun({ tow: t.done }); tow = null; score.bank();
   $('cTitle').textContent = 'Vardiya bitti'; $('cScore').textContent = fmt(score.total); $('cDist').textContent = fmt(run.dist) + ' m'; $('cDrift').textContent = score.longest.toFixed(1) + ' sn'; $('cCoins').textContent = '+' + fmt(t.total);
   $('cMission').textContent = `${t.done} teslimat yaptın. Rekorun: ${save.towBest}`; show('crash');
 }
@@ -668,10 +723,11 @@ addEventListener('pagehide', () => { if (mp) mp.net.send({ t: 'bye' }); });
 /* ---------- menus ---------- */
 function show(name) {
   if (name !== 'market') endPreview();
-  if (name === 'menu') { towMode = false; daily = false; tow = null; $('mLvl').textContent = `${level()} ${rank()}`; }
+  if (name === 'menu') { policeMode = false; police = null; towMode = false; daily = false; tow = null; $('mLvl').textContent = `${level()} ${rank()}`; }
   if (name === 'crash') $('btnDare').hidden = !daily;
   if (name === 'board') loadBoard();
-  $('towBox').hidden = !(name === 'play' && tow);
+  $('towBox').hidden = !(name === 'play' && (tow || police));
+  if (name === 'career') renderCareer();
   screen = name;
   document.querySelectorAll('.screen').forEach(e => e.hidden = e.id !== name);
   $('hud').hidden = !(name === 'play');
@@ -861,6 +917,8 @@ function loop(now) {
     if (save.sel.car !== 'challenger') { $('loadText').textContent = 'Araban hazırlanıyor…'; await getModel(save.sel.car, k => $('loadBar').style.width = k * 100 + '%').catch(() => {}); }
     flight = Flight({ R, A, $, save, persist, keys, fmt, popup, result: flightResult, mpFinish: mpFlightFinish, mp: () => mp, tex: k => world.tex[k], planeModel: () => models[save.sel.plane] || models.cessna, modelOf: id => models[id] || models.cessna });
     newWorld(); show('menu'); dailyReward(); grantRanks(); applyLayout(); sendScore();
+    $('btnPolice').onclick = () => { policeMode = true; towMode = false; daily = false; startRun(); };
+    $('btnHorn').onclick = horn;
     $('btnDaily').onclick = () => { daily = true; towMode = false; startRun(); };
     $('btnDare').onclick = () => { const link = `${location.origin}${location.pathname}?gun=${today()}&hedef=${lastScore}`, text = `Sonsuz Viraj günün yolunda ${fmt(lastScore)} puan yaptım, geçebilir misin? ${link}`; (navigator.share ? navigator.share({ text }) : navigator.clipboard.writeText(text).then(() => toast('Kopyalandı'))).catch(() => {}); };
     const q = new URLSearchParams(location.search); if (Number(q.get('gun')) === today()) toast(`Arkadaşının hedefi: ${fmt(Number(q.get('hedef')) || 0)}. Günün yolunu sür!`);

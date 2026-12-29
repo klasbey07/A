@@ -129,6 +129,8 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
   <button class="primary" data-go="start">Sür <small id="mMap" style="color:#3a1605"></small></button>
   <button id="btnDaily">Günün yolu</button>
   <button data-go="board">Dünya sıralaması</button>
+  <button data-go="career">Kariyer</button>
+  <button id="btnPolice">Polis kovalamacası</button>
   <button id="btnTow">Çekici 7/24</button>
   <button data-go="flymenu">Uçuş modu</button>
   <button data-go="lobby">Çok oyunculu</button>
@@ -172,6 +174,7 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
  <p><b>Çarpma:</b> Bariyere hafif sürtmek zinciri bozar, sert vurmak turu bitirir.</p>
  <p><small>Araba modelleri: Ddiaz Design (sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0; ticari kullanılamaz. Savaş jeti: hkhan2387 (cgtrader.com/designers/hkhan2387). Uçaklar: Teemu_D (skfb.ly/pRrTL), zairiq-zairiq-123-pixar-cars-bfdi (skfb.ly/pQYWQ), Mikhail_Zelenov (skfb.ly/ovIRP), CC BY 4.0 (creativecommons.org/licenses/by/4.0). Köy ve çiftlik binaları: KayKit (Kay Lousberg), fabrika: Kenney, CC0. Modeller oyun için dönüştürüldü, rozet ve plakalar kaldırıldı.</small></p>
 </div></div></div>
+<div id="career" class="screen" hidden><div class="sheet"><header><h2>Kariyer</h2><button data-go="menu">Geri</button></header><p><small>Yıldız, kaza ya da vardiya sonunda verilir. Her yıldız 250 ◆.</small></p><div id="carList" class="scroll"></div></div></div>
 <div id="board" class="screen" hidden><div class="sheet"><header><h2>Bugünün en iyileri</h2><button data-go="menu">Geri</button></header><div id="boardList" class="scroll"></div></div></div>
 <div id="pause" class="screen center" hidden><div class="dialog"><h2 id="pTitle">Duraklatıldı</h2><button class="primary" data-go="resume">Devam et</button><button id="pRestart" data-go="restart">Yeniden başlat</button><button id="pMenu" data-go="menu">Ana menü</button></div></div>
 <div id="crash" class="screen center" hidden><div class="dialog"><h2 id="cTitle">Çarptın</h2>
@@ -180,7 +183,7 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
 
 <div id="hud" hidden>
  <div class="top"><div class="box"><small>Puan</small><b id="hScore">0</b><small id="hDist">0 m</small></div>
-  <div class="hudbtns"><button class="hudbtn" data-go="cambtn">Kamera</button><button class="hudbtn" data-go="pausebtn" aria-label="Duraklat">II</button></div></div>
+  <div class="hudbtns"><button class="hudbtn" id="btnHorn">Korna</button><button class="hudbtn" data-go="cambtn">Kamera</button><button class="hudbtn" data-go="pausebtn" aria-label="Duraklat">II</button></div></div>
  <div id="combo"><b id="hChain">0</b><em id="hMult">×1</em><div><small id="hAngle"></small></div><div class="track"><div id="hIdle"></div></div></div>
  <div id="popup"></div>
  <div id="mpBox" hidden><b id="mpTime"></b><div id="mpBoard"></div></div>
@@ -203,10 +206,10 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
 <script src="sim.js?v=3"></script>
 <script src="gfx.js?v=3"></script>
 <script src="world.js?v=3"></script>
-<script src="audio.js?v=3"></script>
+<script src="audio.js?v=20"></script>
 <script src="net.js?v=15"></script>
 <script src="flight.js?v=17"></script>
 <script src="config.js"></script>
-<script src="main.js?v=19"></script>
+<script src="main.js?v=20"></script>
 </body>
 </html>
