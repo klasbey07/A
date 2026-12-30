@@ -156,7 +156,7 @@ function newWorld(race) {
 
 /* ---------- nitro, road coins and quick messages ---------- */
 const QUICK = ['Selam!', 'Hadi yakala!', 'İyiydi!'];
-let nitro = 0, boost = 0, coinsOnRoad = [], coinMesh = null;
+let magnet = 0, nitro = 0, boost = 0, coinsOnRoad = [], coinMesh = null;
 const freeDrive = () => !mp?.race && !daily && !tow;
 function useNitro() { if (screen === 'play' && freeDrive() && nitro >= 1) { nitro = 0; boost = 2; A.beep(660); popup('NİTRO!'); } }
 function funStep(dt) {
@@ -166,13 +166,95 @@ function funStep(dt) {
   if (boost > 0) { boost -= dt; car.u += 11 * dt; }
   txt('btnNitro', nitro >= 1 ? 'NİTRO' : `Nitro %${Math.floor(nitro * 100)}`);
   coinsOnRoad = coinsOnRoad.filter(c => c.i > trackIdx - 6);
-  while (coinsOnRoad.length < 6) { const i = (coinsOnRoad.at(-1)?.i ?? trackIdx - 5) + 11, p = track.get(i), side = [-3.5, 0, 3.5][Math.random() * 3 | 0]; coinsOnRoad.push({ i, x: p.x + Math.cos(p.h) * side, z: p.z - Math.sin(p.h) * side }); }
-  for (const c of coinsOnRoad) if (!c.got && Math.hypot(car.x - c.x, car.z - c.z) < 2.2) { c.got = true; earn(5); A.beep(990); popup('+5 ◆'); }
+  while (coinsOnRoad.length < 6) { const i = (coinsOnRoad.at(-1)?.i ?? trackIdx - 5) + 11, p = track.get(i), side = [-3.5, 0, 3.5][Math.random() * 3 | 0]; coinsOnRoad.push({ i, mag: Math.random() < .08, x: p.x + Math.cos(p.h) * side, z: p.z - Math.sin(p.h) * side }); }
+  magnet -= dt;
+  for (const c of coinsOnRoad) {
+    if (c.got) continue;
+    const d = Math.hypot(car.x - c.x, car.z - c.z);
+    if (magnet > 0 && d < 30) { const k = Math.min(1, dt * 7); c.x += (car.x - c.x) * k; c.z += (car.z - c.z) * k; }
+    if (d < 2.4) { c.got = true; earn(5); A.beep(990); if (c.mag) { magnet = 8; popup('MIKNATIS 8 sn'); } else popup('+5 ◆'); }
+  }
+}
+/* shaped coin, nitro flame and tow bar meshes */
+let fx = null;
+const fxScale = (x, y, z) => [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1];
+/* smooth surface of revolution along z; profile = [radius, z] pairs; uv.y runs along the profile */
+function lathe(profile, seg = 24) {
+  const v = [], idx = [];
+  profile.forEach(([r, z], j) => {
+    const p = profile[Math.max(0, j - 1)], q = profile[Math.min(profile.length - 1, j + 1)], dr = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dr, dz) || 1;
+    for (let i = 0; i <= seg; i++) { const a = i / seg * 6.2832, c = Math.cos(a), sn = Math.sin(a); v.push(c * r, sn * r, z, c * dz / l, sn * dz / l, -dr / l, i / seg, j / (profile.length - 1)); }
+  });
+  for (let j = 0; j < profile.length - 1; j++) for (let i = 0; i < seg; i++) { const k = j * (seg + 1) + i; idx.push(k, k + 1, k + seg + 2, k, k + seg + 2, k + seg + 1); }
+  return R.mesh(new Float32Array(v), new Uint16Array(idx));
+}
+function disc(r, z, dir, seg = 40) {
+  const v = [0, 0, z, 0, 0, dir, .5, .5], idx = [];
+  for (let i = 0; i <= seg; i++) { const a = i / seg * 6.2832, c = Math.cos(a), sn = Math.sin(a); v.push(c * r, sn * r, z, 0, 0, dir, .5 + c * .5 * dir, .5 - sn * .5); if (i) idx.push(0, i, i + 1); }
+  return R.mesh(new Float32Array(v), new Uint16Array(idx));
+}
+function canvasTex(w, h, paint) { const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d')); return R.texture(c, true, false); }
+function fxMeshes() {
+  if (fx) return fx;
+  /* struck coin: raised rim, beaded ring, embossed star (light from top-left, shadow bottom-right) */
+  const face = canvasTex(256, 256, x => {
+    const ring = (r, w, c) => { x.strokeStyle = c; x.lineWidth = w; x.beginPath(); x.arc(128, 128, r, 0, 6.2832); x.stroke(); };
+    const g = x.createLinearGradient(0, 0, 256, 256); g.addColorStop(0, '#fff0b0'); g.addColorStop(.5, '#d9a52c'); g.addColorStop(1, '#a06f12'); x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+    ring(117, 9, '#8a5d0c'); ring(111, 4, '#ffe8a0');
+    for (let i = 0; i < 48; i++) { const a = i / 48 * 6.2832; for (const [o, c] of [[2, '#7a520a'], [0, '#ffe7a0']]) { x.fillStyle = c; x.beginPath(); x.arc(128 + Math.cos(a) * 98 + o, 128 + Math.sin(a) * 98 + o, 4, 0, 6.2832); x.fill(); } }
+    for (const [o, c] of [[5, '#6e4a08'], [-3, '#fff3bd'], [0, '#e0ad33']]) { x.fillStyle = c; x.beginPath(); for (let i = 0; i < 10; i++) { const a = i * .62832 - 1.5708, r = i % 2 ? 29 : 70; x.lineTo(128 + Math.cos(a) * r + o, 132 + Math.sin(a) * r + o); } x.fill(); }
+  });
+  /* flame colour fades from white at the nozzle through blue to nothing */
+  const flame = canvasTex(8, 256, x => { const g = x.createLinearGradient(0, 0, 0, 256); [[0, 'rgba(255,255,255,1)'], [.18, 'rgba(150,215,255,.9)'], [.5, 'rgba(40,100,255,.55)'], [.8, 'rgba(90,40,220,.22)'], [1, 'rgba(60,20,160,0)']].forEach(([o, c]) => g.addColorStop(o, c)); x.fillStyle = g; x.fillRect(0, 0, 8, 256); });
+  const glow = canvasTex(128, 128, x => { const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(90,160,255,.8)'); g.addColorStop(1, 'rgba(40,80,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); });
+  const floor = new Geo(); floor.quad([-1.6, 0, .4], [1.6, 0, .4], [1.6, 0, -3], [-1.6, 0, -3], [0, 0, 1, 1], [0, 1, 0]);
+  return fx = {
+    face, flameTex: flame, glowTex: glow, floor: floor.make(R), front: disc(.5, .065, 1), back: disc(.5, -.065, -1),
+    edge: lathe([[.5, -.065], [.54, -.055], [.55, 0], [.54, .055], [.5, .065]], 48),
+    flame: lathe([[.075, 0], [.13, -.1], [.15, -.25], [.125, -.45], [.085, -.66], [.04, -.85], [.005, -1]], 20),
+    diamond: lathe([[.002, .5], [.6, .22], [1, 0], [.6, -.22], [.002, -.5]], 14),
+    tip: lathe([[.085, .25], [.095, -.05], [.105, -.08], [.082, -.085], [.075, .2]], 20),
+    tube: lathe([[1, 0], [1, 1]], 14), ball: lathe([[.001, 1], [.5, .87], [.87, .5], [1, 0], [.87, -.5], [.5, -.87], [.001, -1]], 16)
+  };
 }
 function coinDraws(out, ox, oz) {
-  if (!freeDrive() || screen === 'menu') return;
-  if (!coinMesh) { const g = new Geo(), P = a => [Math.cos(a) * .7, Math.sin(a) * .7, 0]; for (let i = 0; i < 16; i += 2) g.quad([0, 0, 0], P(i / 16 * 6.2832), P((i + 1) / 16 * 6.2832), P((i + 2) / 16 * 6.2832), [0, 0, 1, 1], [0, 0, 1]); coinMesh = g.make(R); }
-  for (const c of coinsOnRoad) if (!c.got) out.push({ mesh: coinMesh, model: M.mul(M.trans(c.x - ox, 1.1, c.z - oz), M.rotY(performance.now() / 300)), color: [1, .6, .02, 1], emis: [1.2, .7, .05], rough: .3, noShadow: true });
+  if (screen === 'menu' || screen === 'market') return;
+  const f = fxMeshes(), rear = CARS[carId()].rear || -2.4, root = M.mul(M.trans(car.x - ox, 0, car.z - oz), M.rotY(car.yaw));
+  const add = (mesh, model, color, extra) => out.push({ mesh, model, color, rough: .3, noShadow: true, ...extra });
+  /* a steel tube from p to q (world, relative to the render origin) */
+  const rod = (p, q, r, color, rough) => {
+    const dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2], flat = Math.hypot(dx, dz);
+    add(f.tube, M.mul(M.mul(M.trans(p[0], p[1], p[2]), M.mul(M.rotY(Math.atan2(dx, dz)), M.rotX(-Math.atan2(dy, flat)))), fxScale(r, r, Math.hypot(flat, dy))), color, { metal: .85, rough, car: true, noShadow: false });
+  };
+  if (boost > 0 && freeDrive()) {
+    add(f.floor, M.mul(root, M.trans(0, .04, rear)), [1, 1, 1, .75], { tex: f.glowTex, emis: [.8, 1.2, 2.5], blend: true });
+    for (const x of [-.45, .45]) {
+      const at = M.mul(root, M.trans(x, .4, rear)), len = 1.25 + Math.random() * .35, w = .92 + Math.random() * .16;
+      add(f.tip, at, [.55, .56, .6, 1], { metal: 1, rough: .25, car: true });
+      for (const [r, l, a] of [[1.25, 1, .35], [.85, .8, .65], [.5, .55, .95]]) add(f.flame, M.mul(at, fxScale(r * w, r * w, len * l)), [1, 1, 1, a], { tex: f.flameTex, emis: [1.6, 2, 3.2], blend: true });
+      for (let i = 1; i <= 3; i++) add(f.diamond, M.mul(at, M.mul(M.trans(0, 0, -len * .17 * i), fxScale(.075 - i * .014, .075 - i * .014, .16))), [.85, .93, 1, .9 - i * .2], { emis: [3, 3.6, 5], blend: true });
+    }
+  }
+  if (freeDrive()) for (const c of coinsOnRoad) if (!c.got) {
+    const model = M.mul(M.trans(c.x - ox, .85, c.z - oz), M.rotY(performance.now() / 600 + c.i)), tint = c.mag ? [.35, .55, 1, 1] : [1, 1, 1, 1];
+    const metal = { metal: .9, rough: .22, car: true, noShadow: false };
+    add(f.edge, model, c.mag ? [.1, .25, .9, 1] : [.75, .45, .08, 1], metal);
+    for (const m of [f.front, f.back]) add(m, model, tint, { ...metal, metal: .6, rough: .3, tex: f.face, emis: [.08, .08, .08] });
+  }
+  /* A-frame tow bar: two arms from the dolly side to a chrome hitch ball, cross brace and safety chain */
+  if (tow && (tow.hooked || tow.hold > 0)) {
+    const k = tow.hooked ? 1 : Math.min(1, tow.hold / 1.4), dir = [Math.sin(car.yaw), Math.cos(car.yaw)], side = [dir[1], -dir[0]];
+    const hitch = [car.x + dir[0] * (rear - .12) - ox, .5, car.z + dir[1] * (rear - .12) - oz];
+    const front = [tow.x + Math.sin(tow.yaw) * 2.45 - ox, .45, tow.z + Math.cos(tow.yaw) * 2.45 - oz];
+    const at = (t, s) => [hitch[0] + (front[0] - hitch[0]) * t * k + side[0] * s, hitch[1] + (front[1] - hitch[1]) * t * k, hitch[2] + (front[2] - hitch[2]) * t * k + side[1] * s];
+    const steel = [.09, .095, .1, 1], chrome = [.75, .76, .8, 1];
+    rod([car.x + dir[0] * (rear + .2) - ox, .5, car.z + dir[1] * (rear + .2) - oz], hitch, .055, steel, .45);
+    for (const s of [-1, 1]) { rod(hitch, at(1, s * .55), .05, steel, .4); add(f.ball, M.mul(M.trans(...at(1, s * .55)), fxScale(.09, .09, .09)), chrome, { metal: 1, rough: .2, car: true }); }
+    rod(at(.55, -.3), at(.55, .3), .035, steel, .45); rod(at(.3, 0), at(.62, 0), .07, chrome, .15);
+    add(f.ball, M.mul(M.trans(...hitch), fxScale(.11, .11, .11)), chrome, { metal: 1, rough: .15, car: true });
+    let last = hitch;
+    for (let i = 1; i <= 8; i++) { const t = i / 8, p = at(t, .16 * Math.sin(t * 3.1416)); p[1] -= .22 * Math.sin(t * 3.1416) * k; rod(last, p, i % 2 ? .016 : .024, chrome, .3); last = p; }
+  }
 }
 addEventListener('keydown', e => { if (e.code === 'KeyN') useNitro(); });
 
@@ -459,7 +541,7 @@ function hud() {
 function cycleCam() { save.opt.cam = (save.opt.cam + 1) % 3; persist(); }
 
 function startRun(race) {
-  A.init(); newWorld(race); coinsOnRoad = []; nitro = 0; boost = 0; tow = (towMode && !race) || race?.mode === 'tow' ? newJob(0) : null; police = policeMode && !race ? { t: 0, d: -22, trail: [] } : null; run.count = 3; popup('3'); A.beep(520); pointers.clear(); refreshPads(); show('play');
+  A.init(); newWorld(race); coinsOnRoad = []; magnet = 0; nitro = 0; boost = 0; tow = (towMode && !race) || race?.mode === 'tow' ? newJob(0) : null; police = policeMode && !race ? { t: 0, d: -22, trail: [] } : null; run.count = 3; popup('3'); A.beep(520); pointers.clear(); refreshPads(); show('play');
 }
 function crash() {
   score.bank();
@@ -531,7 +613,7 @@ function towStep(dt) {
     if (t.hold >= 1.5) { t.hooked = true; t.goal = trackIdx + 100 + t.done * 15; depot = { i: t.goal }; t.left = (100 + t.done * 15) * S.STEP / Math.min(30, 14 + t.done * 2); A.beep(880); }
     else if (trackIdx > t.i + 15) { failJob('Aracı kaçırdın'); return; }
   } else {
-    t.x = car.x - dx / d * 5.6; t.z = car.z - dz / d * 5.6; t.yaw = Math.atan2(dx, dz); t.left -= dt;
+    t.x = car.x - dx / d * 7.4; t.z = car.z - dz / d * 7.4; t.yaw = Math.atan2(dx, dz); t.left -= dt;
     msg = `Servise ${Math.max(0, (t.goal - trackIdx) * S.STEP)} m, araç sağlığı %${t.cond}, ${'süre ' + Math.ceil(t.left) + ' sn'}, hak ${t.lives}`;
     if (t.left <= 0 || t.cond <= 0) { failJob(t.cond <= 0 ? 'Araç hurda oldu' : 'Geç kaldın'); return; }
     if (trackIdx >= t.goal) {
