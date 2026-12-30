@@ -722,7 +722,7 @@ async function openFlight(start) {
   $('toast').hidden = true; start(); return true;
 }
 let lastSolo = 'free';
-function flySolo(mode) { openFlight(() => { lastSolo = mode; flight.start({ mode, seed: (Math.random() * 1e6 | 0) + 1, slot: 0 }); show('fly'); }); }
+function flySolo(mode) { if (mode === 'airline' && !models.b747) { toast('Yolcu uçağı indiriliyor…'); getModel('b747').then(() => flySolo(mode)).catch(() => toast('Uçak indirilemedi')); return; } openFlight(() => { lastSolo = mode; flight.start({ mode, seed: (Math.random() * 1e6 | 0) + 1, slot: 0 }); show('fly'); }); }
 function flightResult(title, rows) {
   $('fcTitle').textContent = title; const g = $('fcGrid'); g.textContent = '';
   for (const [k, v] of rows) { const d = el('div'); d.append(el('small', '', k), el('b', '', v)); g.append(d); }
@@ -1006,6 +1006,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-go]'); if (!b) return;
   A.init(); const go = b.dataset.go;
   if (go === 'flyfree' || go === 'flyrace' || go === 'flycargo') return flySolo({ flyfree: 'free', flyrace: 'race', flycargo: 'cargo' }[go]);
+  if (go === 'flyairline') return flySolo('airline');
   if (go === 'frestart') return flySolo(lastSolo);
   if (go === 'fresume') return show('fly');
   if (go === 'fpausebtn') return show('fpause');

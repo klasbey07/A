@@ -10,10 +10,11 @@ const hash = (x, z) => { let h = Math.imul(x, 374761393) + Math.imul(z, 66826526
 function noise(x, z) { const i = Math.floor(x), j = Math.floor(z); let u = x - i, v = z - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v) + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v; }
 const fbm = (x, z) => noise(x, z) * .55 + noise(x * 2.1 + 17, z * 2.1) * .28 + noise(x * 4.3, z * 4.3 + 31) * .12 + noise(x * 9, z * 9) * .05;
 /* cargo delivery sites flatten the land under them */
-let flats = [];
+let flats = [], pads = [];
 function height(x, z) {
   let h = land(x, z);
   for (const f of flats) { const d = Math.hypot(x - f.x, z - f.z); if (d < 160) { const t = clamp((d - 95) / 65, 0, 1); h = f.y + (h - f.y) * t * t * (3 - 2 * t); } }
+  for (const p of pads) { const d = Math.max(Math.abs(x - p.x) - p.hx, Math.abs(z - p.z) - p.hz, 0); if (d < 500) { const t = d / 500; h = p.y + (h - p.y) * t * t * (3 - 2 * t); } }
   return h;
 }
 const SITES = ['Köy', 'Fabrika', 'Çiftlik'], LAYOUT = [
@@ -83,6 +84,7 @@ function Flight(app) {
     for (let n = 0; n < 230; n++) {
       const x = t.x + r() * TILE, z = t.z + r() * TILE, h = height(x, z), sc = .7 + r() * .9, rot = r() * 6.28;
       if (mode === 'cargo' && race?.rings.some(g => Math.hypot(x - g.x, z - g.z) < 95)) continue;
+      if (pads.some(p => Math.abs(x - p.x) < p.hx + 420 && Math.abs(z - p.z) < p.hz + 60)) continue;
       if (h < SEA + 3 || h > 120 || (Math.abs(x) < 190 && z > -350 && z < 1150) || noise(x / 260, z / 260 + 3) < .46) continue;
       inst.push(x - t.x, h - .4, z - t.z, sc, rot); t.list.push([x, z, h, sc]);
     }
@@ -119,16 +121,110 @@ function Flight(app) {
     cam.yaw = 0; cam.pitch = 0; smoke = [];
   }
   function start(o) { // { mode: 'free' | 'race', seed, slot, mp }
-    mode = o.mode; flats = []; spawn(o.slot);
+    mode = o.mode; flats = []; pads = []; line = null; spawn(o.slot);
     race = { mp: !!o.mp, rings: timed() ? course(o.seed).slice(0, mode === 'cargo' ? 8 : RINGS).map(r => mode === 'cargo' ? { ...r, ground: Math.max(height(r.x, r.z), SEA + 4), y: Math.max(height(r.x, r.z), SEA + 4) + .6 } : r) : [], next: 0, t: 0, count: timed() ? 3 : 0, goAt: performance.now() + 3000, done: false };
     if (mode === 'cargo') flats = race.rings.map(r => ({ x: r.x, z: r.z, y: r.ground }));
     race.box = null; race.pts = 0; race.landed = []; for (const t of tiles.values()) freeTile(t); tiles.clear(); $('fDrop').hidden = mode !== 'cargo';
+    if (mode === 'airline') airStart();
     stream(999); lastStick.x = lastStick.y = 0; thr = 0; setThrottleUI(0);
     if (mode === 'cargo') app.popup('Dairenin üstünde BIRAK tuşuna (B) bas');
     if (mode === 'free') app.popup('Gazı aç ve kalk');
   }
-  function show() { mode = 'show'; if (flats.length) { flats = []; for (const t of tiles.values()) freeTile(t); tiles.clear(); } spawn(); race = { rings: [], next: 0 }; stream(999); }
+  function show() { mode = 'show'; line = null; if (flats.length || pads.length) { flats = []; pads = []; for (const t of tiles.values()) freeTile(t); tiles.clear(); } spawn(); race = { rings: [], next: 0 }; stream(999); }
 
+  /* ---------- passenger flights between two airports ----------
+     Airport model: "International airport - fictional civil airport" by hannes.thurnherr, CC BY-NC 4.0, lightened.
+     Local coordinates: runway along z at x = +640, terminal near z = -700, taxiway at x = 457. */
+  const PORTS = [{ x: 3000, z: 0, name: 'Batı Havalimanı' }, { x: 3000, z: 8000, name: 'Kuzey Havalimanı' }], BIG = 2.2, GATE = [230, -200];
+  let port = null, city = null, portAsked = false, line = null;
+  async function loadPort() {
+    portAsked = true;
+    try {
+      let buf = await (await fetch('airport.bin')).arrayBuffer();
+      if (new Uint8Array(buf, 0, 2)[0] === 0x1f) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      const hl = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))), base = 4 + hl;
+      port = head.map(m => {
+        const d = new DataView(buf, base + m.v, m.nv * 16), v = new Float32Array(m.nv * 8);
+        for (let i = 0; i < m.nv; i++) for (let c = 0; c < 3; c++) { v[i * 8 + c] = d.getFloat32(i * 16 + c * 4, true); v[i * 8 + 3 + c] = d.getInt8(i * 16 + 12 + c) / 127; }
+        return { mesh: R.mesh(v, new Uint32Array(buf.slice(base + m.i, base + m.i + m.ni * 4))), color: [...m.c, 1] };
+      });
+    } catch (e) { portAsked = false; app.popup('Havalimanı yüklenemedi', true); }
+  }
+  /* skyscrapers: four glass towers with painted windows, reused around both airports */
+  const TOWERS = [];
+  for (let i = 0; i < 26; i++) { const side = i % 2; TOWERS.push({ x: side ? -780 - (i % 5) * 75 : -330 + (i % 7) * 95, z: side ? -900 + (i >> 1) * 140 : -1250 - (i % 3) * 110, k: i % 4, w: 30 + (i * 7) % 18, h: 55 + (i * 37) % 95 }); }
+  function buildCity() {
+    return [['#5d87a8', '#cfe8ff'], ['#3d4a5c', '#ffd98a'], ['#8a9aa6', '#eef6fa'], ['#2f5f63', '#bff3e4']].map(([wall, lit], k) => {
+      const c = document.createElement('canvas'); c.width = 128; c.height = 256; const x = c.getContext('2d');
+      x.fillStyle = wall; x.fillRect(0, 0, 128, 256);
+      for (let r = 0; r < 24; r++) for (let q = 0; q < 8; q++) { x.fillStyle = (r * 7 + q * 3 + k) % 5 ? '#1b2a3a' : lit; x.fillRect(q * 16 + 3, r * 10.6 + 3, k % 2 ? 10 : 13, 6); }
+      const g = new Geo(); g.box(0, .5, 0, 1, 1, 1); return { mesh: g.make(R), tex: R.texture(c, true, false) };
+    });
+  }
+  function airStart() {
+    const y = SEA + 8; pads = PORTS.map(p => ({ x: p.x, z: p.z, hx: 760, hz: 1750, y }));
+    for (const t of tiles.values()) freeTile(t); tiles.clear();
+    const A = PORTS[0];
+    line = { y, step: 'board', t: 0, comfort: 100, wp: [], pax: 280 + Math.floor(Math.random() * 90) };
+    Object.assign(plane, { x: A.x + GATE[0], z: A.z + GATE[1], y, yaw: -Math.PI / 2, v: 0, ground: true });
+    cam.yaw = plane.yaw; if (!port && !portAsked) loadPort();
+  }
+  const at = (p, x, z) => ({ x: p.x + x, z: p.z + z });
+  function next(step, msg) { line.step = step; line.t = 0; if (msg) app.popup(msg); A.beep(880); }
+  function airStep(dt, inp) {
+    const s = line, P = plane, [a, b] = PORTS; s.t += dt;
+    const held = s.step === 'board' || s.step === 'push' || s.step === 'off';
+    if (held) { P.v = 0; thr = 0; setThrottleUI(0); }
+    const reach = () => { const w = s.wp[0]; if (w && Math.hypot(w.x - P.x, w.z - P.z) < 45) { s.wp.shift(); A.beep(660); } return !s.wp.length; };
+    if (s.step === 'board') { if (s.t > 8) next('push', 'Kapılar kapandı, geri itiliyor'); }
+    else if (s.step === 'push') {
+      if (s.t < 6) P.x += 17 * dt; else P.yaw = -Math.PI / 2 + Math.min(1, (s.t - 6) / 3) * Math.PI;
+      if (s.t > 9) { P.yaw = Math.PI / 2; s.wp = [at(a, 457, -200), at(a, 457, -1300), at(a, 640, -1300)]; next('taxi', 'Taksi izni verildi: sarı işaretleri izle'); }
+    } else if (s.step === 'taxi') { if (reach()) next('takeoff', 'Piste hizalan ve tam gaz ver'); }
+    else if (s.step === 'takeoff') { if (!P.ground && P.y > s.y + 40) next('cruise', `${b.name} yönüne uç`); }
+    else if (s.step === 'cruise') { if (Math.hypot(b.x + 640 - P.x, b.z - 1350 - P.z) < 2600) next('land', 'Yaklaşma: hızı kes, halkalardan süzül'); }
+    else if (s.step === 'land') {
+      if (P.ground) {
+        const onRunway = Math.abs(P.x - b.x - 640) < 40 && Math.abs(P.z - b.z) < 1650;
+        if (!onRunway) s.comfort -= 30;
+        s.wp = []; next('roll', onRunway ? 'Güzel! Frenle ve yavaşla' : 'Pist dışına indin');
+      } else s.sink = P.vy;
+    } else if (s.step === 'roll') {
+      if (P.ground && P.v < 18) { const z = Math.min(1500, P.z - b.z + 90); s.wp = [at(b, 640, z), at(b, 457, z), at(b, 457, GATE[1]), at(b, GATE[0], GATE[1])]; next('park', 'Kapıya taksi yap ve dur'); }
+    } else if (s.step === 'park') { if (s.wp.length === 1 && Math.hypot(s.wp[0].x - P.x, s.wp[0].z - P.z) < 30 && P.v < 1.5) { s.wp = []; next('off', 'Yolcular iniyor'); } else if (s.wp.length > 1) reach(); }
+    else if (s.step === 'off' && s.t > 7 && !s.done) {
+      s.done = true; const c = Math.max(0, Math.round(s.comfort)), coins = 600 + c * 8;
+      save.coins += coins; persist(); app.result('Uçuş tamamlandı', [['Yolcu', String(s.pax)], ['Konfor', '%' + c], ['Jeton', '+' + app.fmt(coins)]]);
+    }
+    if (s.step === 'land' && !P.ground) s.sink = P.vy;
+    if (s.step === 'roll' && s.sink < -2) { s.comfort -= Math.min(40, (-s.sink - 2) * 8); s.sink = 0; }
+    if (P.ground && P.v > 20 && (s.step === 'taxi' || s.step === 'park')) s.comfort -= dt * 4;
+    if (!P.ground && Math.abs(P.roll) > .7) s.comfort -= dt * 4;
+  }
+  function airTarget() {
+    const s = line, b = PORTS[1];
+    if (s.wp.length) return { ...s.wp[0], y: s.y };
+    if (s.step === 'takeoff') return { x: plane.x, z: plane.z + 1000, y: s.y + 80 };
+    if (s.step === 'cruise' || s.step === 'land') return { x: b.x + 640, z: b.z - 1350, y: s.y };
+    return null;
+  }
+  function airText() {
+    const s = line, name = { board: `Yolcular biniyor ${Math.min(s.pax, Math.round(s.pax * s.t / 8))}/${s.pax}`, push: 'Geri itme', taxi: 'Piste taksi', takeoff: 'Kalkış', cruise: 'Seyir', land: 'Yaklaşma ve iniş', roll: 'Frenle', park: 'Kapıya taksi', off: 'Yolcular iniyor' }[s.step];
+    return `${name}  ·  konfor %${Math.max(0, Math.round(s.comfort))}`;
+  }
+  function airDraws(out, ox, oz, torus, crate) {
+    const s = line, mat = (x, y, z, sx, sy, sz) => M.mul(M.trans(x - ox, y, z - oz), [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 1]);
+    if (!city) city = buildCity();
+    for (const p of PORTS) {
+      if (Math.hypot(plane.x - p.x, plane.z - p.z) > 6500) continue;
+      if (port) for (const m of port) out.push({ mesh: m.mesh, model: M.trans(p.x - ox, s.y + .8, p.z - oz), color: m.color, rough: .85, noShadow: true });
+      for (const t of TOWERS) out.push({ mesh: city[t.k].mesh, tex: city[t.k].tex, model: mat(p.x + t.x, s.y, p.z + t.z, t.w, t.h, t.w), color: [1, 1, 1, 1], rough: .25, metal: .3, emis: [.12, .12, .12], noShadow: true });
+    }
+    /* taxi guidance lamps and the next waypoint */
+    let from = plane; if (s.wp[0]) for (const w of s.wp.slice(0, 2)) { const d = Math.hypot(w.x - from.x, w.z - from.z); for (let k = 20; k < d; k += 22) out.push({ mesh: crate, model: mat(from.x + (w.x - from.x) * k / d, s.y + .8, from.z + (w.z - from.z) * k / d, .3, .12, .3), color: [1, .7, 0, 1], emis: [3, 2, 0], noShadow: true }); from = w; }
+    if (s.wp[0]) out.push({ mesh: torus, model: M.mul(M.trans(s.wp[0].x - ox, s.y + 2, s.wp[0].z - oz), M.rotX(1.5708)), color: [1, .7, 0, 1], emis: [2, 1.4, 0], noShadow: true });
+    if (s.step === 'cruise' || s.step === 'land') { const b = PORTS[1]; for (let i = 1; i <= 5; i++) { const z = b.z - 1350 - i * 380; if (z > plane.z) out.push({ mesh: torus, model: mat(b.x + 640, s.y + i * 27, z, 2.4, 2.4, 2.4), color: [.1, 1, .4, 1], emis: [.2, 2, .6], noShadow: true }); } }
+  }
   const timed = () => mode === 'race' || mode === 'cargo';
   let thr = 0;
   const lastStick = { x: 0, y: 0 };
@@ -232,9 +328,9 @@ function Flight(app) {
     const p = plane;
     p.throttle = inp.throttle;
     const sp = Math.sin(p.pitch);
-    const jet = !app.mp() && { jet: [12.5, .0006, 139] /* 500 km/s */, f104: [17, .00055, 166.7] /* 600 km/s */, b747: [5.6, .0008, 100] }[save.sel.plane]; /* odalarda herkes eşit */
-      p.v += (p.throttle * (jet ? jet[0] : 6.2) - (jet ? jet[1] : .00115) * p.v * p.v - 7.5 * sp - (p.ground ? .7 + inp.brake * 9 : inp.brake * 2.5)) * dt;
-    p.v = clamp(p.v, 0, jet ? jet[2] : 95);
+    const jet = !app.mp() && { jet: [12.5, .0006, 139] /* 500 km/s */, f104: [17, .00055, 166.7] /* 600 km/s */, b747: [5.6, .00056, 100] }[mode === 'airline' ? 'b747' : save.sel.plane]; /* odalarda herkes eşit; [itki, sürtünme, düz uçuş azami hızı] */
+      p.v += (p.throttle * (jet ? jet[0] : 6.2) - (jet ? jet[0] / (jet[2] * jet[2]) : .00115) * p.v * p.v - 7.5 * sp - (p.ground ? .7 + inp.brake * 9 : inp.brake * 2.5)) * dt;
+    p.v = clamp(p.v, 0, jet ? jet[2] * 1.2 : 95); /* no hard wall: a dive goes a bit faster */
     const authority = clamp((p.v - 10) / 22, 0, 1);
     if (p.ground) {
       p.roll *= 1 - Math.min(1, dt * 8);
@@ -310,6 +406,7 @@ function Flight(app) {
       const ox = plane.x, oy = plane.y, oz = plane.z;
       let bad = null; for (let i = 0; i < 4 && !bad; i++) bad = step(dt / 4, inp);
       fall(dt); if (key('KeyB')) drop();
+      if (line && !bad) airStep(dt, inp);
       if (bad) crashed();
       else if (timed() && !race.done) {
         const r = race.rings[race.next], dx = plane.x - ox, dy = plane.y + 1.5 - oy - 1.5, dz = plane.z - oz, l = dx * dx + dy * dy + dz * dz;
@@ -326,8 +423,9 @@ function Flight(app) {
     const m3 = model || app.planeModel(); if (!m3) return;
     const root = M.mul(M.mul(M.mul(M.trans(s.x, s.y, s.z), M.rotY(s.yaw)), M.mul(M.trans(0, 1.4, 0), M.mul(M.rotX(-s.pitch), M.rotZ(s.roll)))), M.trans(0, -1.4, 0));
     const hub = m3.wheels[0];
+    const sized = s.big ? M.mul(root, [s.big, 0, 0, 0, 0, s.big, 0, 0, 0, 0, s.big, 0, 0, 0, 0, 1]) : root;
     for (const p of m3.parts) {
-      const spin = p.spin ? M.mul(M.mul(root, M.trans(hub[0], hub[1], hub[2])), M.rotZ(s.prop)) : root; /* prop vertices are hub-relative */
+      const spin = p.spin ? M.mul(M.mul(sized, M.trans(hub[0], hub[1], hub[2])), M.rotZ(s.prop)) : sized; /* prop vertices are hub-relative */
       out.push({ mesh: p.mesh, model: spin, tex: p.tex, mr: p.mr, color: p.mat.color, rough: p.mat.rough, metal: Math.min(p.mat.metal, .6), car: true });
     }
   }
@@ -350,7 +448,7 @@ function Flight(app) {
       out.push({ mesh: b.torus, model: M.mul(M.trans(r.x - ox, r.y, r.z - oz), M.rotY(r.h)), color: next ? [1,.22,.01,1] : [.8,.8,.82,1], emis: next ? [1.6,1.6,1.6] : [.25,.25,.25], rough: .4, noShadow: true });
     });
     cargoDraws(out, b, ox, oz);
-    planeDraws(out, null, { x: 0, y: plane.y, z: 0, yaw: plane.yaw, pitch: plane.pitch, roll: plane.roll, prop: plane.prop });
+    planeDraws(out, line ? app.modelOf('b747') : null, { big: line ? BIG : 0, x: 0, y: plane.y + (line ? .8 : 0), z: 0, yaw: plane.yaw, pitch: plane.pitch, roll: plane.roll, prop: plane.prop });
 
     /* camera */
     const portrait = innerWidth < innerHeight; let eye, tgt, fov;
@@ -361,12 +459,13 @@ function Flight(app) {
       tgt = [Math.cos(a) * off, plane.y + (portrait && mode === 'show' ? -3 : 1.2), -Math.sin(a) * off]; fov = portrait ? 1 : .75;
     } else {
       cam.yaw += Math.atan2(Math.sin(plane.yaw - cam.yaw), Math.cos(plane.yaw - cam.yaw)) * .09; cam.pitch += (plane.pitch * .7 - cam.pitch) * .08;
-      const d = [17, 30][camMode] * (portrait ? 1.25 : 1), c = Math.cos(cam.pitch), f = [Math.sin(cam.yaw) * c, Math.sin(cam.pitch), Math.cos(cam.yaw) * c];
+      const d = [17, 30][camMode] * (portrait ? 1.25 : 1) * (line ? 2.6 : 1), c = Math.cos(cam.pitch), f = [Math.sin(cam.yaw) * c, Math.sin(cam.pitch), Math.cos(cam.yaw) * c];
       eye = [-f[0] * d, plane.y + 2.5 - f[1] * d + d * .26, -f[2] * d];
       eye[1] = Math.max(eye[1], height(eye[0] + ox, eye[2] + oz) + 2, SEA + 2);
       tgt = [f[0] * 10, plane.y + 2.5 + f[1] * 10, f[2] * 10]; fov = portrait ? 1.2 : 1;
     }
-    const view = M.look(eye, tgt), proj = M.persp(fov, R.gl.canvas.width / R.gl.canvas.height, 1.5, 7000);
+    const view = M.look(eye, tgt), proj = M.persp(fov, R.gl.canvas.width / R.gl.canvas.height, 1.5, line ? 12000 : 7000);
+    if (line) airDraws(out, ox, oz, b.torus, b.crate);
     remotes(out, ox, oz, M.mul(proj, view), screen);
     const env = G.envOf(theme); env.uTime = time; env.uFog = theme.fog * .12 + .00012;
     const sm = [], right = [view[0], view[4], view[8]], up = [view[1], view[5], view[9]];
@@ -397,14 +496,14 @@ function Flight(app) {
     const p = plane;
     txt('fSpeed', String(Math.round(p.v * 3.6))); txt('fAlt', String(Math.max(0, Math.round(p.y - Math.max(height(p.x, p.z), SEA)))));
     $('fStall').hidden = !p.stall;
-    const r = timed() && !race.done ? race.rings[race.next] : null;
+    const r = line ? airTarget() : timed() && !race.done ? race.rings[race.next] : null;
     $('fArrow').hidden = !r;
     if (r) {
       const bearing = Math.atan2(r.x - p.x, r.z - p.z), rel = Math.atan2(Math.sin(bearing - p.yaw), Math.cos(bearing - p.yaw)), dy = Math.round(r.y - p.y - 1.5);
       $('fPointer').style.transform = `rotate(${-rel}rad)`;
       txt('fTarget', `${mode === 'cargo' ? SITES[race.next % 3] + ' · ' : ''}${Math.round(Math.hypot(r.x - p.x, r.z - p.z))} m · ${dy > 8 ? '↑ ' + dy + ' m yukarıda' : dy < -8 ? '↓ ' + -dy + ' m aşağıda' : 'aynı yükseklikte'}`);
     }
-    txt('fTitle', timed() ? `${fmtT(race.t || .001)}  ·  ${mode === 'cargo' ? 'Paket' : 'Halka'} ${race.next}/${race.rings.length}${mode === 'cargo' ? `  ·  ${race.pts} puan` : ''}` : race.mp ? 'Serbest uçuş' : `Serbest uçuş · ${(p.dist / 1000).toFixed(1)} km`);
+    txt('fTitle', line ? airText() : timed() ? `${fmtT(race.t || .001)}  ·  ${mode === 'cargo' ? 'Paket' : 'Halka'} ${race.next}/${race.rings.length}${mode === 'cargo' ? `  ·  ${race.pts} puan` : ''}` : race.mp ? 'Serbest uçuş' : `Serbest uçuş · ${(p.dist / 1000).toFixed(1)} km`);
     const mp = app.mp();
     txt('fBoard', mp && race.mp ? [...mp.players.values()].filter((q, i) => true).map(q => `${q.name}  ${timed() ? (q.final != null ? 'bitirdi' : q.score + '/' + race.rings.length) : ''}`).join('\n') : '');
   }
