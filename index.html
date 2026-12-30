@@ -9,6 +9,7 @@
 #padEdit .bar2 button.sel{border-color:var(--acc)}
 #padEdit .pad{display:flex;touch-action:none;cursor:grab;font-size:14px}
 #padEdit .lever{width:64px;height:min(220px,46vh);border-radius:12px}
+#quick[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -153,7 +154,7 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
   <button id="btnCreate" class="primary">Oda kur</button><label for="codeIn">Oda kodu</label><div class="seg"><input id="codeIn" maxlength="6" autocapitalize="characters" autocomplete="off"><button id="btnJoin">Katıl</button></div></div>
  <div id="lobbyRoom" class="col" hidden><div>Oda kodu <b id="roomCode"></b></div><button id="btnCopy">Davet bağlantısını kopyala</button><input id="linkOut" readonly hidden>
   <div id="roomList"></div>
-  <div id="hostBox" class="col"><small>Harita (yenileri Market'ten açılır)</small><div class="seg" id="raceMaps"></div><small>Oyun türü</small><div class="seg"><button data-mode="drift">Araba drift</button><button data-mode="race">Uçak yarışı</button><button data-mode="free">Uçak serbest</button><button data-mode="cargo">Uçak kargo</button></div><div class="seg" id="durRow"><button data-dur="60">1 dk</button><button data-dur="120">2 dk</button><button data-dur="180">3 dk</button></div><button id="btnStart" class="primary">Yarışı başlat</button></div>
+  <div id="hostBox" class="col"><small>Harita (yenileri Market'ten açılır)</small><div class="seg" id="raceMaps"></div><small>Oyun türü</small><div class="seg"><button data-mode="drift">Araba drift</button><button data-mode="race">Uçak yarışı</button><button data-mode="free">Uçak serbest</button><button data-mode="cargo">Uçak kargo</button><button data-mode="tow">İkili çekici</button></div><div class="seg" id="durRow"><button data-dur="60">1 dk</button><button data-dur="120">2 dk</button><button data-dur="180">3 dk</button></div><button id="btnStart" class="primary">Yarışı başlat</button></div>
   <small id="waitMsg">Oda sahibinin başlatması bekleniyor.</small><button id="btnLeave">Odadan ayrıl</button></div>
  <small id="lobbyMsg" role="status"></small>
  <small>En fazla 4 kişi. Drift yarışında en çok puan, uçak yarışında tüm halkalardan ilk geçen kazanır. Araçlar eşit güçtedir ve birbirine çarpmaz.</small>
@@ -182,6 +183,8 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
  <small id="cMission"></small><button class="primary" data-go="restart">Yeniden başlat</button><button id="btnDare" hidden>Meydan oku</button><button data-go="garage">Garaja git</button><button data-go="menu">Ana menü</button></div></div>
 
 <div id="hud" hidden>
+ <button id="btnNitro" class="hudbtn" style="position:absolute;right:12px;top:calc(72px + env(safe-area-inset-top,0px));background:var(--acc);pointer-events:auto" hidden></button>
+ <div id="quick" hidden style="position:absolute;left:12px;top:40%;display:flex;flex-direction:column;gap:6px;pointer-events:auto"></div>
  <div class="top"><div class="box"><small>Puan</small><b id="hScore">0</b><small id="hDist">0 m</small></div>
   <div class="hudbtns"><button class="hudbtn" id="btnHorn">Korna</button><button class="hudbtn" data-go="cambtn">Kamera</button><button class="hudbtn" data-go="pausebtn" aria-label="Duraklat">II</button></div></div>
  <div id="combo"><b id="hChain">0</b><em id="hMult">×1</em><div><small id="hAngle"></small></div><div class="track"><div id="hIdle"></div></div></div>
@@ -210,6 +213,6 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
 <script src="net.js?v=15"></script>
 <script src="flight.js?v=17"></script>
 <script src="config.js"></script>
-<script src="main.js?v=20"></script>
+<script src="main.js?v=22"></script>
 </body>
 </html>

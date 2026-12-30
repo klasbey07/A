@@ -87,6 +87,9 @@ async function loadCar(info, onProgress) {
   if (new Uint8Array(buf, 0, 2)[0] === 0x1f) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const dv = new DataView(buf); if (dv.getUint32(0, true) !== 0x32524143) throw new Error(info.file + ' bozuk');
   const hl = dv.getUint32(4, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hl))), base = 8 + hl;
+  let rear = 0; /* rearmost body point at plate height */
+  for (const p of head.parts) if (p.w < 0) for (let i = 0; i < p.nv; i++) { const o = base + p.v + i * 24, x = dv.getFloat32(o, true), y = dv.getFloat32(o + 4, true), z = dv.getFloat32(o + 8, true); if (Math.abs(x) < .3 && y > .6 && y < .76 && z < rear) rear = z; }
+  info.rear = rear;
   const linearUse = new Set(); head.mats.forEach(m => { if (m.nrm != null) linearUse.add(m.nrm); if (m.mr != null) linearUse.add(m.mr); });
   const texs = await Promise.all(head.texs.map(async (t, i) => R.texture(await createImageBitmap(new Blob([new Uint8Array(buf, base + t.off, t.len)], { type: t.mime }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), !linearUse.has(i))));
   const parts = head.parts.map(p => {
@@ -97,11 +100,25 @@ async function loadCar(info, onProgress) {
   return { parts, wheels: head.wheels };
 }
 
+const plates = new Map();
+function plateDraw(out, body, raw, id) {
+  const text = String(raw || '').trim().slice(0, 10), rear = CARS[id]?.rear; if (!text || !rear) return;
+  let plate = plates.get(text);
+  if (!plate) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d');
+    x.fillStyle = '#f2f2ee'; x.fillRect(0, 0, 256, 64); x.strokeStyle = '#111'; x.lineWidth = 6; x.strokeRect(3, 3, 250, 58); x.fillStyle = '#111'; x.font = '900 40px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 128, 35, 232);
+    const g = new Geo(); g.quad([.3, -.075, 0], [-.3, -.075, 0], [-.3, .075, 0], [.3, .075, 0], [0, 1, 1, 0], [0, 0, -1]);
+    plate = { mesh: g.make(R), tex: R.texture(c, true, false) };
+    plates.set(text, plate);
+  }
+  out.push({ mesh: plate.mesh, tex: plate.tex, model: M.mul(body, M.trans(0, .68, rear - .03)), color: [1, 1, 1, 1], emis: [.3, .3, .3], rough: .6 });
+}
 function carDraws(out, pos, st) {
   const paintId = st.paint || save.sel.paint, paintHex = item('paint', paintId)[2], paint = paintHex && lin(paintHex), rim = item('rim', st.rim || save.sel.rim)[2];
   const root = M.mul(M.trans(pos[0], 0, pos[1]), M.rotY(st.yaw));
   const body = M.mul(M.mul(root, M.trans(0, .55, 0)), M.mul(M.mul(M.rotX(st.pitch), M.rotZ(st.roll)), M.trans(0, -.55, 0)));
   const car3d = models[st.car] || myModel();
+  plateDraw(out, body, st.car ? st.plate : save.plate, st.car || carId());
   for (const p of car3d.parts) {
     let model = body;
     if (p.w >= 0) { const w = car3d.wheels[p.w]; model = M.mul(root, M.trans(w[0], w[1], w[2])); if (p.w < 2) model = M.mul(model, M.rotY(st.delta)); if (p.spin) model = M.mul(model, M.rotX(st.spin[p.w < 2 ? 0 : 1])); }
@@ -136,6 +153,28 @@ function newWorld(race) {
   world.update(trackIdx, 99);
   resetExtras(race);
 }
+
+/* ---------- nitro, road coins and quick messages ---------- */
+const QUICK = ['Selam!', 'Hadi yakala!', 'İyiydi!'];
+let nitro = 0, boost = 0, coinsOnRoad = [], coinMesh = null;
+const freeDrive = () => !mp?.race && !daily && !tow;
+function useNitro() { if (screen === 'play' && freeDrive() && nitro >= 1) { nitro = 0; boost = 2; A.beep(660); popup('NİTRO!'); } }
+function funStep(dt) {
+  $('btnNitro').hidden = !freeDrive(); $('quick').hidden = !mp?.race;
+  if (!freeDrive()) return;
+  if (car.slip > .17 && car.speed > 11) nitro = Math.min(1, nitro + dt / 4);
+  if (boost > 0) { boost -= dt; car.u += 11 * dt; }
+  txt('btnNitro', nitro >= 1 ? 'NİTRO' : `Nitro %${Math.floor(nitro * 100)}`);
+  coinsOnRoad = coinsOnRoad.filter(c => c.i > trackIdx - 6);
+  while (coinsOnRoad.length < 6) { const i = (coinsOnRoad.at(-1)?.i ?? trackIdx - 5) + 11, p = track.get(i), side = [-3.5, 0, 3.5][Math.random() * 3 | 0]; coinsOnRoad.push({ i, x: p.x + Math.cos(p.h) * side, z: p.z - Math.sin(p.h) * side }); }
+  for (const c of coinsOnRoad) if (!c.got && Math.hypot(car.x - c.x, car.z - c.z) < 2.2) { c.got = true; earn(5); A.beep(990); popup('+5 ◆'); }
+}
+function coinDraws(out, ox, oz) {
+  if (!freeDrive() || screen === 'menu') return;
+  if (!coinMesh) { const g = new Geo(), P = a => [Math.cos(a) * .7, Math.sin(a) * .7, 0]; for (let i = 0; i < 16; i += 2) g.quad([0, 0, 0], P(i / 16 * 6.2832), P((i + 1) / 16 * 6.2832), P((i + 2) / 16 * 6.2832), [0, 0, 1, 1], [0, 0, 1]); coinMesh = g.make(R); }
+  for (const c of coinsOnRoad) if (!c.got) out.push({ mesh: coinMesh, model: M.mul(M.trans(c.x - ox, 1.1, c.z - oz), M.rotY(performance.now() / 300)), color: [1, .6, .02, 1], emis: [1.2, .7, .05], rough: .3, noShadow: true });
+}
+addEventListener('keydown', e => { if (e.code === 'KeyN') useNitro(); });
 
 /* ---------- police chase ---------- */
 let police = null, policeMode = false;
@@ -319,6 +358,7 @@ function update(dt) {
     }
     if (tow) towStep(dt);
     if (police) policeStep(dt);
+    funStep(dt);
     if (run.count <= 0) extrasStep(dt);
     if (score.mult > (run.mult || 1) && score.chain > 0) { popup(`DRİFT KOMBO ×${score.mult}!`); A.beep(500 + score.mult * 110); }
     run.mult = score.mult;
@@ -381,7 +421,7 @@ function render(dt) {
     for (const p of showPlane.parts) draws.push({ mesh: p.mesh, model: p.spin ? M.mul(root, M.trans(hub[0], hub[1], hub[2])) : root, tex: p.tex, mr: p.mr, color: p.mat.color, rough: p.mat.rough, metal: Math.min(p.mat.metal, .6), car: true });
   } else carDraws(draws, [car.x - ox, car.z - oz], { yaw: car.yaw, pitch: vis.pitch, roll: vis.roll, delta: screen === 'menu' ? .35 : car.delta, spin: vis.spin, brake: braking, night });
   if (tow && Math.hypot(tow.x - car.x, tow.z - car.z) < 250) carDraws(draws, [tow.x - ox, tow.z - oz], { yaw: tow.yaw, pitch: tow.hooked ? -.07 : 0, roll: 0, delta: 0, spin: [0, 0], night, car: 'challenger', paint: tow.paint, rim: 'stock' });
-  depotDraws(draws, ox, oz); policeDraws(draws, ox, oz, night);
+  depotDraws(draws, ox, oz); policeDraws(draws, ox, oz, night); coinDraws(draws, ox, oz);
   extrasDraws(draws, ox, oz, night);
   const view = M.look(eye, tgt), proj = M.persp(c.fov, canvas.width / canvas.height, .4, 900);
   remoteCars(draws, ox, oz, M.mul(proj, view), night);
@@ -419,7 +459,7 @@ function hud() {
 function cycleCam() { save.opt.cam = (save.opt.cam + 1) % 3; persist(); }
 
 function startRun(race) {
-  A.init(); newWorld(race); tow = towMode && !race ? newJob(0) : null; police = policeMode && !race ? { t: 0, d: -22, trail: [] } : null; run.count = 3; popup('3'); A.beep(520); pointers.clear(); refreshPads(); show('play');
+  A.init(); newWorld(race); coinsOnRoad = []; nitro = 0; boost = 0; tow = (towMode && !race) || race?.mode === 'tow' ? newJob(0) : null; police = policeMode && !race ? { t: 0, d: -22, trail: [] } : null; run.count = 3; popup('3'); A.beep(520); pointers.clear(); refreshPads(); show('play');
 }
 function crash() {
   score.bank();
@@ -470,12 +510,13 @@ function progress() {
 
 /* ---------- tow truck jobs ---------- */
 function newJob(done, lives = 3, total = 0) {
-  const i = trackIdx + 50 + (Math.random() * 40 | 0), p = track.get(i), side = Math.random() < .5 ? -4.8 : 4.8;
+  const duo = mp?.race?.mode === 'tow', i = duo ? Math.max(trackIdx + 40, 75 + done * 260) : trackIdx + 50 + (Math.random() * 40 | 0), p = track.get(i), side = (duo ? done % 2 : Math.random() < .5) ? -4.8 : 4.8;
   popup('Yeni çağrı!');
   return { i, done, lives, total, x: p.x + Math.cos(p.h) * side, z: p.z - Math.sin(p.h) * side, yaw: p.h, hooked: false, hold: 0, cond: 100, left: 45, paint: ['red', 'blue', 'yellow', 'white'][done % 4] };
 }
 function failJob(why) {
   const t = tow; depot = null;
+  if (mp?.race) { tow = newJob(t.done + 1, t.lives, t.total); tow.got = t.got || 0; popup(why, true); return; }
   if (t.lives > 1) { tow = newJob(t.done, t.lives - 1, t.total); popup(why, true); return; }
   save.towBest = Math.max(save.towBest || 0, t.done); careerRun({ tow: t.done }); tow = null; score.bank();
   $('cTitle').textContent = 'Vardiya bitti'; $('cScore').textContent = fmt(score.total); $('cDist').textContent = fmt(run.dist) + ' m'; $('cDrift').textContent = score.longest.toFixed(1) + ' sn'; $('cCoins').textContent = '+' + fmt(t.total);
@@ -495,7 +536,9 @@ function towStep(dt) {
     if (t.left <= 0 || t.cond <= 0) { failJob(t.cond <= 0 ? 'Araç hurda oldu' : 'Geç kaldın'); return; }
     if (trackIdx >= t.goal) {
       const pay = Math.round((250 + t.done * 50) * t.cond / 100) + 100;
-      earn(pay); persist(); A.beep(1040); tow = newJob(t.done + 1, t.lives, t.total + pay); popup(`Teslim edildi +${pay} ◆`); return;
+      earn(pay); persist(); A.beep(1040); tow = newJob(t.done + 1, t.lives, t.total + pay); tow.got = (t.got || 0) + 1;
+      if (mp?.race && tow.got >= DUO_GOAL) { finishRace(); return; }
+       popup(`Teslim edildi +${pay} ◆`); return;
     }
   }
   txt('towBox', msg);
@@ -544,7 +587,7 @@ const online = !/claude|anthropic/.test(location.hostname) && location.protocol 
 const num = (v, lim = 1e7) => Number.isFinite(v) ? clamp(v, -lim, lim) : 0;
 const myName = () => (save.name || '').trim().slice(0, 14) || 'Sürücü ' + pid().slice(0, 4);
 const hostId = () => { const c = [...mp.players].filter(([, p]) => p.owner).map(([id]) => id); if (mp.owner) return mp.net.id; return c[0] || [mp.net.id, ...mp.players.keys()].sort()[0]; };
-const hello = () => mp && mp.net.send({ t: 'hi', name: myName(), car: carId(), plane: save.sel.plane, paint: save.sel.paint, rim: save.sel.rim, owner: mp.owner, racing: !!mp.race });
+const hello = () => mp && mp.net.send({ t: 'hi', name: myName(), car: carId(), plane: save.sel.plane, paint: save.sel.paint, rim: save.sel.rim, plate: save.plate || '', owner: mp.owner, racing: !!mp.race });
 let joining = false;
 async function joinRoom(code) {
   if (joining) return; joining = true; $('lobbyMsg').textContent = 'Bağlanıyor…';
@@ -576,16 +619,20 @@ function onNet(id, m) {
   p.seen = performance.now();
   if (m.t === 'hi') {
     p.plane = Object.hasOwn(PLANES, m.plane) ? m.plane : 'cessna'; getModel(p.plane).catch(() => {});
-    p.name = String(m.name || 'Sürücü').slice(0, 14); p.car = Object.hasOwn(CARS, m.car) ? m.car : 'challenger'; getModel(p.car).catch(() => {}); p.paint = String(m.paint); p.rim = String(m.rim); p.owner = !!m.owner; p.racing = !!m.racing;
+    p.name = String(m.name || 'Sürücü').slice(0, 14); p.car = Object.hasOwn(CARS, m.car) ? m.car : 'challenger'; getModel(p.car).catch(() => {}); p.plate = String(m.plate || '').slice(0, 10); p.paint = String(m.paint); p.rim = String(m.rim); p.owner = !!m.owner; p.racing = !!m.racing;
     p.tag.textContent = p.name; if (screen === 'lobby') renderLobby();
   } else if (m.t === 'start') {
-    if (id === hostId() && !mp.race && Array.isArray(m.ids) && m.ids.includes(mp.net.id) && Object.hasOwn(THEMES, m.map) && Object.hasOwn(MODES, m.mode)) { if (m.mode === 'drift') beginRace(m); else beginFlight(m); }
+    if (id === hostId() && !mp.race && Array.isArray(m.ids) && m.ids.includes(mp.net.id) && Object.hasOwn(THEMES, m.map) && Object.hasOwn(MODES, m.mode)) { if (carMode(m.mode)) beginRace(m); else beginFlight(m); }
   } else if (m.t === 's') {
     p.states.push({ at: performance.now(), y: num(m.y, 2000), vy: num(m.vy, 200), x: num(m.x), z: num(m.z), yaw: num(m.a, 100), vx: num(m.vx, 120), vz: num(m.vz, 120), delta: num(m.d, 1.5), slip: num(m.k, 3) });
     if (p.states.length > 4) p.states.shift(); p.score = num(m.p, 1e9);
-  } else if (m.t === 'end') { p.final = num(m.p, 1e9); p.score = p.final; if (screen === 'results') renderResults(); }
+  } else if (m.t === 'end') { p.final = num(m.p, 1e9); p.score = p.final; if (mp.race?.mode === 'tow' && p.final >= DUO_GOAL * 1e4) { toast(`${p.name} ${DUO_GOAL} teslimatı tamamladı`); finishRace(); } if (screen === 'results') renderResults(); }
+  else if (m.t === 'q' && QUICK[m.i]) popup(`${p.name}: ${QUICK[m.i]}`);
 }
-const MODES = { drift: 'Araba drift', race: 'Uçak yarışı', free: 'Uçak serbest', cargo: 'Uçak kargo' };
+const MODES = { drift: 'Araba drift', race: 'Uçak yarışı', free: 'Uçak serbest', cargo: 'Uçak kargo', tow: 'İkili çekici' };
+const carMode = m => m === 'drift' || m === 'tow';
+const DUO_GOAL = 5, raceText = v => (mp?.race || mp?.last)?.mode === 'tow' ? `${Math.floor(v / 1e4)}/${DUO_GOAL} teslimat · ${fmt(v % 1e4)} ◆` : fmt(v);
+const raceScore = () => mp.race.mode === 'tow' ? (tow ? (tow.got || 0) * 1e4 + Math.min(9999, tow.total) : 0) : Math.round(score.total + score.chain * score.mult);
 async function openFlight(start) {
   A.init();
   if (!models.cessna) toast('Uçak indiriliyor…');
@@ -619,20 +666,20 @@ function hostStart() {
   if (!mp || mp.race || hostId() !== mp.net.id) return;
   const ids = [mp.net.id, ...[...mp.players].filter(([, p]) => !p.racing).map(([i]) => i)].slice(0, MAXP);
   const msg = { t: 'start', mode: save.mpMode || 'drift', seed: (Math.random() * 1e6 | 0) + 1, map: save.sel.map, dur: save.raceDur || 120, ids };
-  mp.net.send(msg); if (msg.mode === 'drift') beginRace(msg); else beginFlight(msg);
+  mp.net.send(msg); if (carMode(msg.mode)) beginRace(msg); else beginFlight(msg);
 }
 function beginRace(m) {
   const dur = clamp(num(m.dur) || 120, 30, 600), ids = m.ids.slice(0, MAXP);
-  mp.race = { mode: 'drift', seed: num(m.seed), map: m.map, ids, slot: Math.max(0, ids.indexOf(mp.net.id)), end: performance.now() + (dur + 3) * 1000, dur };
+  mp.race = { mode: m.mode === 'tow' ? 'tow' : 'drift', seed: num(m.seed), map: m.map, ids, slot: Math.max(0, ids.indexOf(mp.net.id)), end: performance.now() + (dur + 3) * 1000, dur };
   for (const p of mp.players.values()) { p.states = []; p.score = 0; p.final = null; }
   startRun(mp.race);
   clearInterval(mp.tx); mp.tx = setInterval(sendState, 90); hello();
 }
 function sendState() {
   if (!mp || !mp.race) return;
-  if (mp.race.mode !== 'drift') { const s = flight.state(); for (const k in s) s[k] = Math.round(s[k] * 100) / 100; mp.net.send({ t: 's', ...s }); return; }
+  if (!carMode(mp.race.mode)) { const s = flight.state(); for (const k in s) s[k] = Math.round(s[k] * 100) / 100; mp.net.send({ t: 's', ...s }); return; }
   const sy = Math.sin(car.yaw), cy = Math.cos(car.yaw), r = v => Math.round(v * 100) / 100;
-  mp.net.send({ t: 's', x: r(car.x), z: r(car.z), a: r(car.yaw), vx: r(sy * car.u + cy * car.v), vz: r(cy * car.u - sy * car.v), d: r(car.delta), k: r(car.slip), p: Math.round(score.total + score.chain * score.mult) });
+  mp.net.send({ t: 's', x: r(car.x), z: r(car.z), a: r(car.yaw), vx: r(sy * car.u + cy * car.v), vz: r(cy * car.u - sy * car.v), d: r(car.delta), k: r(car.slip), p: raceScore() });
 }
 function respawn() {
   const p = track.get(trackIdx); car.x = p.x; car.z = p.z; car.yaw = p.h; car.u = car.v = car.r = 0; score.lose(); popup('ÇARPTIN', true);
@@ -656,7 +703,7 @@ function remoteCars(draws, ox, oz, vp, night) {
     const s = mp.race.ids.includes(id) ? remoteState(p, now) : null;
     if (!s) { p.tag.hidden = true; continue; }
     const x = s.x - ox, z = s.z - oz;
-    if (Math.hypot(x, z) < 250) carDraws(draws, [x, z], { yaw: s.yaw, pitch: 0, roll: 0, delta: s.delta, spin: [s.spin, s.spin], night, car: p.car, paint: p.paint, rim: p.rim });
+    if (Math.hypot(x, z) < 250) carDraws(draws, [x, z], { yaw: s.yaw, pitch: 0, roll: 0, delta: s.delta, spin: [s.spin, s.spin], night, car: p.car, paint: p.paint, rim: p.rim, plate: p.plate });
     if (s.slip > .2 && Math.random() < .5 && smoke.length < 220) smoke.push({ x: s.x - Math.sin(s.yaw) * 1.6, y: .3, z: s.z - Math.cos(s.yaw) * 1.6, vx: Math.random() - .5, vy: .8, vz: Math.random() - .5, t: 0, life: 1.2, s: .6, c: [.8, .8, .82], a: .18 });
     const w = vp[3] * x + vp[7] * 2.1 + vp[11] * z + vp[15];
     p.tag.hidden = w <= 0;
@@ -664,19 +711,19 @@ function remoteCars(draws, ox, oz, vp, night) {
   }
 }
 function ranking() {
-  const rows = [{ name: myName(), score: mp.race ? Math.round(score.total + score.chain * score.mult) : mp.myFinal, me: true, done: true }];
+  const rows = [{ name: myName(), score: mp.race ? raceScore() : mp.myFinal, me: true, done: true }];
   for (const [id, p] of mp.players) if ((mp.race || mp.last).ids.includes(id)) rows.push({ name: p.name, score: p.score, done: p.final != null });
   return rows.sort((a, b) => b.score - a.score);
 }
 function raceHud() {
   const left = Math.max(0, Math.ceil((mp.race.end - performance.now()) / 1000));
   txt('mpTime', `${Math.floor(Math.min(left, mp.race.dur) / 60)}:${String(Math.min(left, mp.race.dur) % 60).padStart(2, '0')}`);
-  const text = ranking().map((r, i) => `${i + 1}. ${r.name}  ${fmt(r.score)}`).join('\n');
+  const text = ranking().map((r, i) => `${i + 1}. ${r.name}  ${raceText(r.score)}`).join('\n');
   txt('mpBoard', text);
 }
 function finishRace() {
   score.bank(); clearInterval(mp.tx);
-  mp.myFinal = score.total; mp.net.send({ t: 'end', p: score.total }); mp.last = mp.race; mp.race = null;
+  const final = raceScore(); mp.myFinal = final; mp.net.send({ t: 'end', p: final }); mp.last = mp.race; mp.race = null;
   const coins = Math.floor(score.total / 40) + Math.floor(run.dist / 12);
   save.coins += coins; save.best.score = Math.max(save.best.score, score.total); save.best.dist = Math.max(save.best.dist, Math.round(run.dist)); save.best.drift = Math.max(save.best.drift, score.longest);
   progress(); persist(); hello(); pointers.clear(); refreshPads();
@@ -684,7 +731,7 @@ function finishRace() {
 }
 function renderResults() {
   const list = $('rList'); list.textContent = '';
-  const cargo = mp && mp.last && mp.last.mode === 'cargo', air = cargo || (mp && mp.last && mp.last.mode === 'race'), show_ = v => !air ? fmt(v) : v > 1000 ? `${((1e7 - v) / 100).toFixed(1)} sn` : cargo ? `${v}/8 paket` : `${v}/${flight.RINGS} halka`;
+  const cargo = mp && mp.last && mp.last.mode === 'cargo', air = cargo || (mp && mp.last && mp.last.mode === 'race'), show_ = v => !air ? raceText(v) : v > 1000 ? `${((1e7 - v) / 100).toFixed(1)} sn` : cargo ? `${v}/8 paket` : `${v}/${flight.RINGS} halka`;
   ranking().forEach((r, i) => { const row = el('div', 'row'); row.append(el('b', '', `${i + 1}. ${r.name}${r.me ? ' (sen)' : ''}`), el('b', '', r.done ? show_(r.score) : show_(r.score) + ' …')); list.append(row); });
 }
 function renderLobby() {
@@ -698,7 +745,7 @@ function renderLobby() {
   all.forEach(([id, p], i) => { const row = el('div', 'row'); row.append(el('b', '', p.name + (id === me ? ' (sen)' : '')), el('small', '', p.racing ? 'Yarışta' : id === host ? 'Oda sahibi' : i >= MAXP ? 'İzleyici' : 'Hazır')); list.append(row); });
   const isHost = host === me;
   document.querySelectorAll('[data-mode]').forEach(b => b.className = b.dataset.mode === (save.mpMode || 'drift') ? 'sel' : '');
-  $('durRow').hidden = (save.mpMode || 'drift') !== 'drift';
+  $('durRow').hidden = !carMode(save.mpMode || 'drift');
   $('hostBox').hidden = !isHost; $('waitMsg').hidden = isHost;
   const maps = $('raceMaps'), sig = save.own.map.join() + save.sel.map;
   if (maps.dataset.sig !== sig) { maps.dataset.sig = sig; maps.textContent = '';
@@ -864,6 +911,7 @@ function editPads(group) {
   document.body.append(box);
 }
 function renderSettings() {
+  setTimeout(() => { const row = el('div', 'row opt'), i = el('input'); i.value = save.plate || ''; i.maxLength = 10; i.placeholder = '34 ABC 123'; i.oninput = () => { save.plate = i.value.toLocaleUpperCase('tr'); persist(); }; row.append(el('b', '', 'Plaka yazısı'), i); $('optList').append(row); });
   const list = $('optList'); list.textContent = '';
   for (const [k, name, vals] of OPTS) {
     const row = el('div', 'row opt'), seg = el('div', 'seg'); row.append(el('b', '', name), seg);
@@ -918,7 +966,8 @@ function loop(now) {
     flight = Flight({ R, A, $, save, persist, keys, fmt, popup, result: flightResult, mpFinish: mpFlightFinish, mp: () => mp, tex: k => world.tex[k], planeModel: () => models[save.sel.plane] || models.cessna, modelOf: id => models[id] || models.cessna });
     newWorld(); show('menu'); dailyReward(); grantRanks(); applyLayout(); sendScore();
     $('btnPolice').onclick = () => { policeMode = true; towMode = false; daily = false; startRun(); };
-    $('btnHorn').onclick = horn;
+    $('btnHorn').onclick = horn; $('btnNitro').onclick = useNitro;
+    QUICK.forEach((t, i) => { const b = el('button', 'hudbtn', t); b.onclick = () => { if (mp?.race) { mp.net.send({ t: 'q', i }); popup(t); } }; $('quick').append(b); });
     $('btnDaily').onclick = () => { daily = true; towMode = false; startRun(); };
     $('btnDare').onclick = () => { const link = `${location.origin}${location.pathname}?gun=${today()}&hedef=${lastScore}`, text = `Sonsuz Viraj günün yolunda ${fmt(lastScore)} puan yaptım, geçebilir misin? ${link}`; (navigator.share ? navigator.share({ text }) : navigator.clipboard.writeText(text).then(() => toast('Kopyalandı'))).catch(() => {}); };
     const q = new URLSearchParams(location.search); if (Number(q.get('gun')) === today()) toast(`Arkadaşının hedefi: ${fmt(Number(q.get('hedef')) || 0)}. Günün yolunu sür!`);
