@@ -164,7 +164,7 @@ function Flight(app) {
     for (const p of PORTS) {
       if (Math.abs(plane.x - p.x) > 1800 || Math.abs(plane.z - p.z) > 1850) continue;
       for (const [x, z] of points) {
-        if (port && plane.y < SEA + 8.8 + (port.grid.get(key2(x - p.x, z - p.z)) || -99)) return true;
+        if (port && plane.y < SEA + 7.45 + (port.grid.get(key2(x - p.x, z - p.z)) || -99)) return true;
         if (city) for (const q of p.sites) {
           const dx = (x - q.x) / q.scale, dz = (z - q.z) / q.scale, c = Math.cos(q.turn), n = Math.sin(q.turn), h = city[q.name].grid.get(key2(dx * c - dz * n, dx * n + dz * c));
           if (h && plane.y < q.y - .3 + h * q.scale) return true;
@@ -244,14 +244,14 @@ function Flight(app) {
     for (const p of PORTS) {
       if (Math.hypot(plane.x - p.x, plane.z - p.z) > 7000) continue;
       const here = y => M.trans(p.x - ox, y, p.z - oz), lay = (mesh, y, color, extra) => out.push({ mesh, model: here(y), color, rough: .92, noShadow: true, ...extra });
-      lay(ground.grass, Y - .7, [1, 1, 1, 1], { tex: ground.grassTex }); lay(ground.skirt, Y - .7, [.2, .17, .12, 1]);
+      lay(ground.grass, Y - 1.9, [1, 1, 1, 1], { tex: ground.grassTex }); lay(ground.skirt, Y - 1.9, [.2, .17, .12, 1]);
       if (port) for (const m of port) {
         const tex = m.kind === 'concrete' ? ground.concrete : m.kind === 'asphalt' || m.kind === 'shoulder' ? ground.asphalt : null;
-        lay(m.mesh, Y + .8, tex ? [1, 1, 1, 1] : m.color, { tex, lay: { shoulder: 4, asphalt: 10, concrete: 14, paint: 30 }[m.kind] || 2, ...(m.kind === 'glass' ? { rough: .08, metal: .85, emis: [.15, .2, .25] } : m.kind === 'paint' ? { emis: [.12, .12, .12] } : null) });
+        lay(m.mesh, Y - .55, tex ? [1, 1, 1, 1] : m.color, { tex, lay: { shoulder: 4, asphalt: 10, concrete: 14, paint: 30 }[m.kind] || 2, ...(m.kind === 'glass' ? { rough: .08, metal: .85, emis: [.15, .2, .25] } : m.kind === 'paint' ? { emis: [.12, .12, .12] } : null) });
       }
-      lay(paving.run, Y + .8, [.5, .5, .52, 1], { tex: ground.asphalt, lay: 22 }); lay(paving.link, Y + .8, [1, 1, 1, 1], { tex: ground.asphalt, lay: 18 });
-      lay(paving.white, Y + .8, [.85, .85, .82, 1], { emis: [.25, .25, .25], lay: 36 }); lay(paving.yellow, Y + .8, [1, .65, 0, 1], { emis: [.5, .3, 0], lay: 36 });
-      lay(paving.lamp, Y + .8, [1, .8, .4, 1], { emis: [3, 2.2, .8] });
+      lay(paving.run, Y - .55, [.5, .5, .52, 1], { tex: ground.asphalt, lay: 22 }); lay(paving.link, Y - .55, [1, 1, 1, 1], { tex: ground.asphalt, lay: 18 });
+      lay(paving.white, Y - .55, [.85, .85, .82, 1], { emis: [.25, .25, .25], lay: 36 }); lay(paving.yellow, Y - .55, [1, .65, 0, 1], { emis: [.5, .3, 0], lay: 36 });
+      lay(paving.lamp, Y - .55, [1, .8, .4, 1], { emis: [3, 2.2, .8] });
       if (!city) continue;
       for (const q of p.sites) { const k = q.scale, model = M.mul(M.mul(M.trans(q.x - ox, q.y - .3, q.z - oz), M.rotY(q.turn)), [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1]); for (const part of city[q.name]) out.push({ ...part, model, noShadow: true, lay: q.name === 'city' ? 2 : 0 }); }
     }
@@ -349,7 +349,7 @@ function Flight(app) {
     const s = line, mat = (x, y, z, sx, sy, sz) => M.mul(M.trans(x - ox, y, z - oz), [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 1]);
     worldDraws(out, ox, oz);
     /* taxi guidance lamps and the next waypoint */
-    let from = s.from; if (s.wp[0]) for (const w of s.wp.slice(0, 3)) { const d = Math.hypot(w.x - from.x, w.z - from.z); for (let k = 20; k < d; k += 22) out.push({ mesh: crate, model: mat(from.x + (w.x - from.x) * k / d, s.y + 1.6, from.z + (w.z - from.z) * k / d, .3, .12, .3), color: [1, .7, 0, 1], emis: [3, 2, 0], noShadow: true }); from = w; }
+    let from = s.from; if (s.wp[0]) for (const w of s.wp.slice(0, 3)) { const d = Math.hypot(w.x - from.x, w.z - from.z); for (let k = 20; k < d; k += 22) out.push({ mesh: crate, model: mat(from.x + (w.x - from.x) * k / d, s.y + .15, from.z + (w.z - from.z) * k / d, .3, .12, .3), color: [1, .7, 0, 1], emis: [3, 2, 0], noShadow: true }); from = w; }
     if (s.wp[0]) out.push({ mesh: torus, model: M.mul(M.trans(s.wp[0].x - ox, s.y + 2, s.wp[0].z - oz), M.rotX(1.5708)), color: [1, .7, 0, 1], emis: [2, 1.4, 0], noShadow: true });
     if (s.step === 'cruise' || s.step === 'land') { const b = PORTS[1]; for (let i = 1; i <= 5; i++) { const z = b.z - 1350 - i * 380; if (z > plane.z) out.push({ mesh: torus, model: mat(b.x + 640, s.y + i * 27, z, 2.4, 2.4, 2.4), color: [.1, 1, .4, 1], emis: [.2, 2, .6], noShadow: true }); } }
   }
@@ -577,7 +577,7 @@ function Flight(app) {
       out.push({ mesh: b.torus, model: M.mul(M.trans(r.x - ox, r.y, r.z - oz), M.rotY(r.h)), color: next ? [1,.22,.01,1] : [.8,.8,.82,1], emis: next ? [1.6,1.6,1.6] : [.25,.25,.25], rough: .4, noShadow: true });
     });
     cargoDraws(out, b, ox, oz);
-    planeDraws(out, line ? app.modelOf('b747') : null, { big: line ? BIG : 0, x: 0, y: plane.y + (line ? 1.1 : 0), z: 0, yaw: plane.yaw, pitch: plane.pitch, roll: plane.roll, prop: plane.prop });
+    planeDraws(out, line ? app.modelOf('b747') : null, { big: line ? BIG : 0, x: 0, y: plane.y, z: 0, yaw: plane.yaw, pitch: plane.pitch, roll: plane.roll, prop: plane.prop });
 
     /* camera */
     const portrait = innerWidth < innerHeight; let eye, tgt, fov;

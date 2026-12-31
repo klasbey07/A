@@ -228,7 +228,7 @@ function Renderer(canvas) {
     gl.uniform4fv(u.uLamp, f.lamps); set(u.uHead, f.head); set(u.uHeadP, f.headP); set(u.uHeadD, f.headD); set(u.uGlow, f.glow); set(u.uGlowP, f.glowP);
     const draw = d => {
       /* flat ground layers get a depth priority, so they never flicker through the terrain at a distance */
-      if (d.lay) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-d.lay, -d.lay * 8); } else gl.disable(gl.POLYGON_OFFSET_FILL);
+      if (d.lay) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(0, -d.lay * 6) /* no slope factor: it pulled the ground over wheels at low viewing angles */; } else gl.disable(gl.POLYGON_OFFSET_FILL);
       set(u.uModel, d.model); set(u.uInst, d.mesh.inst ? 1 : 0);
       set(u.uColor, d.color || [1,1,1,1]); set(u.uMetal, d.metal || 0); set(u.uRough, d.rough == null ? 0.9 : d.rough);
       set(u.uEmis, d.emis || [0,0,0]); set(u.uCut, d.cut || 0); set(u.uCar, d.car ? 1 : 0); set(u.uClear, d.clear || 0); set(u.uTint, d.tint ? 1 : 0); set(u.uWet, d.wet || 0); set(u.uFoliage, d.foliage ? 1 : 0);
