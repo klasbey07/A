@@ -127,6 +127,7 @@ function Flight(app) {
     if (mode === 'cargo') flats = race.rings.map(r => ({ x: r.x, z: r.z, y: r.ground }));
     race.box = null; race.pts = 0; race.landed = []; for (const t of tiles.values()) freeTile(t); tiles.clear(); $('fDrop').hidden = mode !== 'cargo';
     if (mode === 'airline') airStart();
+    else if (mode === 'free') { openPorts(); app.popup('Havalimanları pistin doğusunda'); }
     stream(999); lastStick.x = lastStick.y = 0; thr = 0; setThrottleUI(0);
     if (mode === 'cargo') app.popup('Dairenin üstünde BIRAK tuşuna (B) bas');
     if (mode === 'free') app.popup('Gazı aç ve kalk');
@@ -163,39 +164,61 @@ function Flight(app) {
     if (lines) { x.fillStyle = 'rgba(40,40,40,.45)'; x.fillRect(0, 0, 256, 2); x.fillRect(0, 0, 2, 256); }
     return R.texture(c);
   }
-  /* glass or concrete facade: one texture tile = 8 floors by 8 windows */
-  function facade(k) {
-    const [frame, top, low] = [['#c9ced4', '#9cc3e6', '#2c4a68'], ['#2b3038', '#6d879c', '#101a26'], ['#d8d0c0', '#7f98a8', '#27343f'], ['#8fa5a8', '#9fd6cf', '#1d4448']][k];
-    const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
-    x.fillStyle = frame; x.fillRect(0, 0, 256, 256);
-    for (let r = 0; r < 8; r++) for (let q = 0; q < 8; q++) {
-      const X = q * 32 + (k === 2 ? 6 : 2), Y = r * 32 + 5, W = k === 2 ? 20 : 28, g = x.createLinearGradient(X, Y, X + W, Y + 24);
-      g.addColorStop(0, top); g.addColorStop(.55, low); g.addColorStop(1, top); x.fillStyle = (r * 5 + q * 7 + k) % 13 ? g : '#ffdc9a'; x.fillRect(X, Y, W, 24);
-      x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(X, Y, W, 3); x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(X + W / 2 - 1, Y, 2, 24);
+  /* "Super Low-poly Background Buildings" by Jungle Jim and "Low_poly City v2" by Riyan, both CC BY 4.0 */
+  async function loadCity() {
+    try {
+      let buf = await (await fetch('city.bin')).arrayBuffer();
+      if (new Uint8Array(buf, 0, 2)[0] === 0x1f) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      const hl = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))), base = 4 + hl;
+      const texs = await Promise.all(head.tex.map(async t => R.texture(await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + t)).blob()))));
+      const out = {};
+      for (const [name, parts] of Object.entries(head.m)) out[name] = parts.map(m => {
+        const d = new DataView(buf, base + m.v, m.nv * 24), v = new Float32Array(m.nv * 8);
+        for (let i = 0; i < m.nv; i++) { const o = i * 24; for (let c = 0; c < 3; c++) { v[i * 8 + c] = d.getFloat32(o + c * 4, true); v[i * 8 + 3 + c] = d.getInt8(o + 12 + c) / 127; } v[i * 8 + 6] = d.getFloat32(o + 16, true); v[i * 8 + 7] = d.getFloat32(o + 20, true); }
+        return { mesh: R.mesh(v, new Uint32Array(buf.slice(base + m.i, base + m.i + m.ni * 4))), tex: m.t < 0 ? undefined : texs[m.t], color: [...m.c, 1], rough: .7, emis: [.06, .06, .06] };
+      });
+      city = out;
+    } catch (e) { cityAsked = false; app.popup('Binalar yüklenemedi', true); }
+  }
+  let cityAsked = false;
+  /* runway paint, edge lights and the paved links the model lacks. x = 640 is the runway, 457 the taxiway */
+  let paving = null;
+  function buildPaving() {
+    const run = new Geo(), link = new Geo(), white = new Geo(), yellow = new Geo(), lamp = new Geo();
+    const slab = (g, x0, x1, z0, z1, y) => g.quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], [0, 0, (x1 - x0) / 14, (z1 - z0) / 14], [0, 1, 0]);
+    slab(run, 610, 670, -1600, 1600, .42);
+    for (let z = -1400; z < 1400; z += 70) slab(white, 639, 641, z, z + 40, .62);
+    for (const x of [613, 666]) slab(white, x, x + 1, -1600, 1600, .62);
+    for (const end of [-1560, 1500]) for (let x = 616; x <= 660; x += 6) if (Math.abs(x - 638) > 4) slab(white, x, x + 3, end, end + 45, .62);
+    for (let z = -1600; z <= 1600; z += 60) for (const x of [608, 672]) lamp.box(x, .8, z, .7, .7, .7);
+    for (const z of EXITS) { slab(link, 446, 612, z - 16, z + 16, .34); slab(yellow, 457, 625, z - .5, z + .5, .6); }
+    slab(link, 370, 448, -216, -184, .34); slab(yellow, 232, 457, -200.5, -199.5, .64);
+    return { run: run.make(R), link: link.make(R), white: white.make(R), yellow: yellow.make(R), lamp: lamp.make(R) };
+  }
+  const EXITS = [-1300, -400, 100, 600, 1100, 1500];
+  /* both airports and their surroundings, in free flight and passenger flights */
+  function worldDraws(out, ox, oz) {
+    const Y = SEA + 8;
+    if (!port && !portAsked) loadPort();
+    if (!city && !cityAsked) { cityAsked = true; loadCity(); }
+    if (!ground) ground = buildGround();
+    if (!paving) paving = buildPaving();
+    for (const p of PORTS) {
+      if (Math.hypot(plane.x - p.x, plane.z - p.z) > 7000) continue;
+      const here = y => M.trans(p.x - ox, y, p.z - oz), lay = (mesh, y, color, extra) => out.push({ mesh, model: here(y), color, rough: .92, noShadow: true, ...extra });
+      lay(ground.grass, Y + .15, [1, 1, 1, 1], { tex: ground.grassTex }); lay(ground.skirt, Y + .15, [.2, .17, .12, 1]);
+      if (port) for (const m of port) {
+        const tex = m.kind === 'asphalt' || m.kind === 'concrete' ? ground[m.kind] : null;
+        lay(m.mesh, Y + .8, tex ? [1, 1, 1, 1] : m.color, { tex, ...(m.kind === 'glass' ? { rough: .08, metal: .85, emis: [.15, .2, .25] } : m.kind === 'paint' ? { emis: [.12, .12, .12] } : null) });
+      }
+      lay(paving.run, Y + .8, [.5, .5, .52, 1], { tex: ground.asphalt }); lay(paving.link, Y + .8, [1, 1, 1, 1], { tex: ground.asphalt });
+      lay(paving.white, Y + .8, [.85, .85, .82, 1], { emis: [.25, .25, .25] }); lay(paving.yellow, Y + .8, [1, .65, 0, 1], { emis: [.5, .3, 0] });
+      lay(paving.lamp, Y + .8, [1, .8, .4, 1], { emis: [3, 2.2, .8] });
+      if (!city) continue;
+      const put = (name, x, z, turn) => { const model = M.mul(M.trans(p.x + x - ox, Y, p.z + z - oz), M.rotY(turn)); for (const part of city[name]) out.push({ ...part, model, noShadow: true }); };
+      TOWERS.forEach((t, i) => put('b' + i % 8, t.x, t.z, (i % 4) * 1.5708));
+      put('city', -1250, 300, 0); put('city', -1250, -700, 1.5708);
     }
-    return R.texture(c);
-  }
-  /* box with window tiles of equal size on every building */
-  function block(w, h, d, y0, cx = 0, cz = 0) {
-    const g = new Geo(), x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2, y1 = y0 + h, v = h / 28;
-    for (const [p, q, n, len] of [[[x0, z1], [x1, z1], [0, 0, 1], w], [[x1, z0], [x0, z0], [0, 0, -1], w], [[x1, z1], [x1, z0], [1, 0, 0], d], [[x0, z0], [x0, z1], [-1, 0, 0], d]])
-      g.quad([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]], [0, v, len / 24, 0], n);
-    return g;
-  }
-  function buildCity() {
-    const tex = [0, 1, 2, 3].map(facade), flatBox = (...a) => { const g = new Geo(); g.box(...a); return g.make(R); };
-    return TOWERS.map((t, i) => {
-      const w = t.w, h = t.h, mid = h * .68, parts = [
-        { mesh: block(w * 1.45, 10, w * 1.45, 0).make(R), tex: tex[(t.k + 2) % 4] },
-        { mesh: block(w, mid - 10, w, 10).make(R), tex: tex[t.k] },
-        { mesh: block(w * .76, h - mid, w * (i % 3 ? .76 : 1), mid).make(R), tex: tex[t.k] },
-        { mesh: flatBox(0, 10.3, 0, w * 1.5, .8, w * 1.5), color: [.3, .3, .32, 1] },
-        { mesh: flatBox(0, mid + .5, 0, w * 1.05, 1.2, w * 1.05), color: [.35, .36, .38, 1] },
-        { mesh: flatBox(0, h + 1.5, 0, w * .4, 3, w * .35), color: [.12, .13, .14, 1] }
-      ];
-      if (i % 2) parts.push({ mesh: flatBox(0, h + 12, 0, .8, 20, .8), color: [.5, .5, .55, 1] }, { mesh: flatBox(0, h + 23, 0, 1.6, 1.6, 1.6), color: [1, .05, .02, 1], emis: [5, .2, .1] });
-      return parts.map(p => ({ color: [1, 1, 1, 1], rough: p.tex ? .2 : .8, metal: p.tex ? .35 : .1, emis: p.tex ? [.1, .1, .1] : undefined, ...p }));
-    });
   }
   let ground = null;
   function buildGround() {
@@ -203,9 +226,9 @@ function Flight(app) {
     const skirt = new Geo(); for (const [x, z, w, d] of [[-760, 0, 1, 3500], [760, 0, 1, 3500], [0, -1750, 1520, 1], [0, 1750, 1520, 1]]) skirt.box(x, -1.5, z, w, 3, d);
     return { grass: sheet(760, 1750), skirt: skirt.make(R), grassTex: grain([86, 110, 58], 46), asphalt: grain([74, 76, 80], 34), concrete: grain([164, 162, 156], 26, true) };
   }
+  const openPorts = () => { pads = PORTS.map(p => ({ x: p.x, z: p.z, hx: 760, hz: 1750, y: SEA + 8 })); for (const t of tiles.values()) freeTile(t); tiles.clear(); };
   function airStart() {
-    const y = SEA + 8; pads = PORTS.map(p => ({ x: p.x, z: p.z, hx: 760, hz: 1750, y }));
-    for (const t of tiles.values()) freeTile(t); tiles.clear();
+    const y = SEA + 8; openPorts();
     const A = PORTS[0];
     line = { y, step: 'board', t: 0, comfort: 100, wp: [], pax: 280 + Math.floor(Math.random() * 90) };
     Object.assign(plane, { x: A.x + GATE[0], z: A.z + GATE[1], y, yaw: -Math.PI / 2, v: 0, ground: true });
@@ -217,31 +240,44 @@ function Flight(app) {
     const s = line, P = plane, [a, b] = PORTS; s.t += dt;
     const held = s.step === 'board' || s.step === 'push' || s.step === 'off';
     if (held) { P.v = 0; thr = 0; setThrottleUI(0); }
-    const reach = () => { const w = s.wp[0]; if (w && Math.hypot(w.x - P.x, w.z - P.z) < 45) { s.wp.shift(); A.beep(660); } return !s.wp.length; };
+    const taxiing = s.step === 'taxi' || s.step === 'park';
+    if (taxiing && s.wp.length) follow(dt, inp);
     if (s.step === 'board') { if (s.t > 8) next('push', 'Kapılar kapandı, geri itiliyor'); }
     else if (s.step === 'push') {
       if (s.t < 6) P.x += 17 * dt; else P.yaw = -Math.PI / 2 + Math.min(1, (s.t - 6) / 3) * Math.PI;
-      if (s.t > 9) { P.yaw = Math.PI / 2; s.wp = [at(a, 457, -200), at(a, 457, -1300), at(a, 640, -1300)]; next('taxi', 'Taksi izni verildi: sarı işaretleri izle'); }
-    } else if (s.step === 'taxi') { if (reach()) next('takeoff', 'Piste hizalan ve tam gaz ver'); }
+      if (s.t > 9) { P.yaw = Math.PI / 2; path([at(a, 332, -200), at(a, 457, -200), at(a, 457, -1300), at(a, 640, -1300)]); next('taxi', 'Taksi izni verildi: sarı işaretleri izle'); }
+    } else if (s.step === 'taxi') { if (!s.wp.length) next('takeoff', 'Piste hizalan ve tam gaz ver'); }
     else if (s.step === 'takeoff') { if (!P.ground && P.y > s.y + 40) next('cruise', `${b.name} yönüne uç`); }
     else if (s.step === 'cruise') { if (Math.hypot(b.x + 640 - P.x, b.z - 1350 - P.z) < 2600) next('land', 'Yaklaşma: hızı kes, halkalardan süzül'); }
     else if (s.step === 'land') {
       if (P.ground) {
         const onRunway = Math.abs(P.x - b.x - 640) < 40 && Math.abs(P.z - b.z) < 1650;
-        if (!onRunway) s.comfort -= 30;
+        if (!onRunway) s.comfort -= 15;
         s.wp = []; next('roll', onRunway ? 'Güzel! Frenle ve yavaşla' : 'Pist dışına indin');
       } else s.sink = P.vy;
     } else if (s.step === 'roll') {
-      if (P.ground && P.v < 18) { const z = Math.min(1500, P.z - b.z + 90); s.wp = [at(b, 640, z), at(b, 457, z), at(b, 457, GATE[1]), at(b, GATE[0], GATE[1])]; next('park', 'Kapıya taksi yap ve dur'); }
-    } else if (s.step === 'park') { if (s.wp.length === 1 && Math.hypot(s.wp[0].x - P.x, s.wp[0].z - P.z) < 30 && P.v < 1.5) { s.wp = []; next('off', 'Yolcular iniyor'); } else if (s.wp.length > 1) reach(); }
+      if (P.ground && P.v < 18) { const z = EXITS.find(v => v > P.z - b.z + 60) ?? 1500; path([{ x: P.x, z: P.z }, at(b, 640, z), at(b, 457, z), at(b, 457, GATE[1]), at(b, GATE[0], GATE[1])]); next('park', 'Kapıya taksi yap ve dur'); }
+    } else if (s.step === 'park') { if (!s.wp.length) { P.v = 0; next('off', 'Yolcular iniyor'); } }
     else if (s.step === 'off' && s.t > 7 && !s.done) {
       s.done = true; const c = Math.max(0, Math.round(s.comfort)), coins = 600 + c * 8;
       save.coins += coins; persist(); app.result('Uçuş tamamlandı', [['Yolcu', String(s.pax)], ['Konfor', '%' + c], ['Jeton', '+' + app.fmt(coins)]]);
     }
     if (s.step === 'land' && !P.ground) s.sink = P.vy;
-    if (s.step === 'roll' && s.sink < -2) { s.comfort -= Math.min(40, (-s.sink - 2) * 8); s.sink = 0; }
-    if (P.ground && P.v > 20 && (s.step === 'taxi' || s.step === 'park')) s.comfort -= dt * 4;
-    if (!P.ground && Math.abs(P.roll) > .7) s.comfort -= dt * 4;
+    if (s.step === 'roll' && s.sink < -2) { s.comfort -= Math.min(25, (-s.sink - 2) * 5); s.sink = 0; }
+    if (!P.ground) s.comfort += Math.abs(P.roll) > .95 ? -dt * 1.5 : dt * .5;
+    s.comfort = clamp(s.comfort, 20, 100);
+  }
+  /* taxi route: straight legs over pavement; the plane is held on the leg and steers itself unless you do */
+  function path(points) { line.from = points[0]; line.wp = points.slice(1); }
+  function follow(dt, inp) {
+    const s = line, P = plane, a = s.from, b = s.wp[0], dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
+    const along = clamp((P.x - a.x) * ux + (P.z - a.z) * uz, 0, len), cx = a.x + ux * along, cz = a.z + uz * along, off = Math.hypot(P.x - cx, P.z - cz);
+    if (off > 9) { P.x = cx + (P.x - cx) * 9 / off; P.z = cz + (P.z - cz) * 9 / off; }
+    const left = len - along, last = s.wp.length === 1;
+    P.v = Math.min(P.v, left < 60 ? 8 : 15); /* taxi speed limiter */
+    let tx = a.x + ux * Math.min(len, along + 25), tz = a.z + uz * Math.min(len, along + 25);
+    if (Math.abs(inp.roll + inp.rudder) < .1) { const d = Math.atan2(tx - P.x, tz - P.z) - P.yaw; P.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 2.5) * clamp(P.v / 3, 0, 1); }
+    if (left < (last ? 10 : 22)) { s.from = s.wp.shift(); A.beep(660); const n = s.wp[0]; if (n) P.yaw = Math.atan2(n.x - s.from.x, n.z - s.from.z); }
   }
   function airTarget() {
     const s = line, b = PORTS[1];
@@ -256,20 +292,9 @@ function Flight(app) {
   }
   function airDraws(out, ox, oz, torus, crate) {
     const s = line, mat = (x, y, z, sx, sy, sz) => M.mul(M.trans(x - ox, y, z - oz), [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 1]);
-    if (!city) city = buildCity();
-    if (!ground) ground = buildGround();
-    for (const p of PORTS) {
-      if (Math.hypot(plane.x - p.x, plane.z - p.z) > 6500) continue;
-      const here = y => M.trans(p.x - ox, y, p.z - oz), lay = (mesh, y, color, extra) => out.push({ mesh, model: here(y), color, rough: .92, noShadow: true, ...extra });
-      lay(ground.grass, s.y + .15, [1, 1, 1, 1], { tex: ground.grassTex }); lay(ground.skirt, s.y + .15, [.2, .17, .12, 1]);
-      if (port) for (const m of port) {
-        const tex = m.kind === 'asphalt' || m.kind === 'concrete' ? ground[m.kind] : null;
-        lay(m.mesh, s.y + .8, tex ? [1, 1, 1, 1] : m.color, { tex, ...(m.kind === 'glass' ? { rough: .08, metal: .85, emis: [.15, .2, .25] } : m.kind === 'paint' ? { emis: [.12, .12, .12] } : null) });
-      }
-      TOWERS.forEach((t, i) => { const model = M.trans(p.x + t.x - ox, s.y, p.z + t.z - oz); for (const part of city[i]) out.push({ ...part, model, noShadow: true }); });
-    }
+    worldDraws(out, ox, oz);
     /* taxi guidance lamps and the next waypoint */
-    let from = plane; if (s.wp[0]) for (const w of s.wp.slice(0, 2)) { const d = Math.hypot(w.x - from.x, w.z - from.z); for (let k = 20; k < d; k += 22) out.push({ mesh: crate, model: mat(from.x + (w.x - from.x) * k / d, s.y + .8, from.z + (w.z - from.z) * k / d, .3, .12, .3), color: [1, .7, 0, 1], emis: [3, 2, 0], noShadow: true }); from = w; }
+    let from = s.from; if (s.wp[0]) for (const w of s.wp.slice(0, 3)) { const d = Math.hypot(w.x - from.x, w.z - from.z); for (let k = 20; k < d; k += 22) out.push({ mesh: crate, model: mat(from.x + (w.x - from.x) * k / d, s.y + 1.6, from.z + (w.z - from.z) * k / d, .3, .12, .3), color: [1, .7, 0, 1], emis: [3, 2, 0], noShadow: true }); from = w; }
     if (s.wp[0]) out.push({ mesh: torus, model: M.mul(M.trans(s.wp[0].x - ox, s.y + 2, s.wp[0].z - oz), M.rotX(1.5708)), color: [1, .7, 0, 1], emis: [2, 1.4, 0], noShadow: true });
     if (s.step === 'cruise' || s.step === 'land') { const b = PORTS[1]; for (let i = 1; i <= 5; i++) { const z = b.z - 1350 - i * 380; if (z > plane.z) out.push({ mesh: torus, model: mat(b.x + 640, s.y + i * 27, z, 2.4, 2.4, 2.4), color: [.1, 1, .4, 1], emis: [.2, 2, .6], noShadow: true }); } }
   }
@@ -507,13 +532,13 @@ function Flight(app) {
       tgt = [Math.cos(a) * off, plane.y + (portrait && mode === 'show' ? -3 : 1.2), -Math.sin(a) * off]; fov = portrait ? 1 : .75;
     } else {
       cam.yaw += Math.atan2(Math.sin(plane.yaw - cam.yaw), Math.cos(plane.yaw - cam.yaw)) * .09; cam.pitch += (plane.pitch * .7 - cam.pitch) * .08;
-      const d = [17, 30][camMode] * (portrait ? 1.25 : 1) * (line ? 2.6 : 1), c = Math.cos(cam.pitch), f = [Math.sin(cam.yaw) * c, Math.sin(cam.pitch), Math.cos(cam.yaw) * c];
+      const d = [17, 30][camMode] * (portrait ? 1.25 : 1) * (line ? 2.6 : 1), lk = app.look(), pt = clamp(cam.pitch - lk.pitch, -1.2, 1.2), c = Math.cos(pt), f = [Math.sin(cam.yaw + lk.yaw) * c, Math.sin(pt), Math.cos(cam.yaw + lk.yaw) * c];
       eye = [-f[0] * d, plane.y + 2.5 - f[1] * d + d * .26, -f[2] * d];
       eye[1] = Math.max(eye[1], height(eye[0] + ox, eye[2] + oz) + 2, SEA + 2);
       tgt = [f[0] * 10, plane.y + 2.5 + f[1] * 10, f[2] * 10]; fov = portrait ? 1.2 : 1;
     }
-    const view = M.look(eye, tgt), proj = M.persp(fov, R.gl.canvas.width / R.gl.canvas.height, line ? 5 : 1.5, line ? 12000 : 7000);
-    if (line) airDraws(out, ox, oz, b.torus, b.crate);
+    const view = M.look(eye, tgt), proj = M.persp(fov, R.gl.canvas.width / R.gl.canvas.height, pads.length ? 4 : 1.5, pads.length ? 12000 : 7000);
+    if (line) airDraws(out, ox, oz, b.torus, b.crate); else if (pads.length) worldDraws(out, ox, oz);
     remotes(out, ox, oz, M.mul(proj, view), screen);
     const env = G.envOf(theme); env.uTime = time; env.uFog = theme.fog * .12 + .00012;
     const sm = [], right = [view[0], view[4], view[8]], up = [view[1], view[5], view[9]];
@@ -560,11 +585,11 @@ function Flight(app) {
   function setThrottleUI(v) { $('thrFill').style.height = v * 100 + '%'; }
   const setThr = e => { const r = bar.getBoundingClientRect(); thr = clamp((r.bottom - e.clientY) / r.height, 0, 1); setThrottleUI(thr); };
   $('fhud').addEventListener('pointerdown', e => {
-    if (e.target.closest('.hudbtn')) return; e.preventDefault();
+    if (e.looking || e.target.closest('.hudbtn')) return; e.preventDefault();
     if (e.target.closest('#fDrop')) drop();
     else if (e.target.closest('#throttle')) { thrId = e.pointerId; setThr(e); }
     else if (e.target.closest('#fBrake')) { brakeHeld = e.pointerId || 1; $('fBrake').classList.add('on'); }
-    else if (e.clientX < innerWidth * .6 && stickId === null) {
+    else if (e.pointerType !== 'mouse' && e.clientX < innerWidth * .6 && stickId === null) {
       stickId = e.pointerId; origin = [e.clientX, e.clientY]; stick.style.left = e.clientX + 'px'; stick.style.top = e.clientY + 'px'; stick.hidden = false; knob.style.transform = '';
     }
   });

@@ -361,8 +361,27 @@ function refreshPads() {
   document.querySelectorAll('[data-pad]').forEach(el => el.classList.toggle('on', !!pad[el.dataset.pad]));
 }
 const padAt = e => { const el = document.elementFromPoint(e.clientX, e.clientY); const b = el && el.closest('[data-pad]'); return b ? b.dataset.pad : null; };
+/* drag an empty part of the screen to look around; the view swings back after you let go */
+const look = { yaw: 0, pitch: 0, id: null, x: 0, y: 0, idle: 0 };
+addEventListener('pointerdown', e => {
+  if ((screen !== 'play' && screen !== 'fly') || look.id !== null || e.target.closest('button, input, .pad, #throttle, #fBrake, #fDrop')) return;
+  /* on touch screens the left side stays reserved for steering where dragging steers */
+  if (e.pointerType !== 'mouse' && e.clientX < innerWidth * .55 && (screen === 'fly' || save.opt.steer === 'drag')) return;
+  look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY; e.looking = true;
+}, true);
+addEventListener('pointermove', e => {
+  if (e.pointerId !== look.id) return;
+  look.yaw = Math.atan2(Math.sin(look.yaw - (e.clientX - look.x) * .008), Math.cos(look.yaw - (e.clientX - look.x) * .008));
+  look.pitch = clamp(look.pitch + (e.clientY - look.y) * .005, -.35, .9); look.x = e.clientX; look.y = e.clientY;
+});
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, e => { if (e.pointerId === look.id) { look.id = null; look.idle = 0; } });
+function lookStep(dt) {
+  if (screen !== 'play' && screen !== 'fly') { look.yaw = look.pitch = 0; look.id = null; return; }
+  if (look.id !== null || (look.idle += dt) < 1.2) return;
+  const k = 1 - Math.min(1, dt * 4); look.yaw *= k; look.pitch *= k;
+}
 $('hud').addEventListener('pointerdown', e => {
-  if (e.target.closest('.hudbtn')) return; e.preventDefault();
+  if (e.looking || e.target.closest('.hudbtn')) return; e.preventDefault();
   const b = padAt(e);
   if (!b && save.opt.steer === 'drag' && e.clientX < innerWidth * .55) { drag = { id: e.pointerId, x: e.clientX }; return; }
   pointers.set(e.pointerId, b); refreshPads();
@@ -479,9 +498,9 @@ function camera(dt) {
   } else {
     const mode = save.opt.cam, vel = car.speed > 6 && car.u > 0 ? car.yaw + car.beta * .65 : car.yaw;
     cam.dir += Math.atan2(Math.sin(vel - cam.dir), Math.cos(vel - cam.dir)) * Math.min(1, dt * 4.5);
-    const portrait = innerWidth < innerHeight, sy = Math.sin(cam.dir), cy = Math.cos(cam.dir);
+    const portrait = innerWidth < innerHeight, sy = Math.sin(cam.dir + look.yaw), cy = Math.cos(cam.dir + look.yaw);
     const d = [6.8, 9.5, 14][mode] * (portrait ? 1.2 : 1), h = [2.3, 3.4, 9][mode] * (portrait ? 1.15 : 1);
-    ex = car.x - sy * d; ez = car.z - cy * d; ey = h;
+    ex = car.x - sy * d; ez = car.z - cy * d; ey = Math.max(.7, h + look.pitch * d);
     tx = car.x + sy * 3.5; tz = car.z + cy * 3.5; ty = mode === 2 ? 0 : .9;
     fov = (portrait ? 1.2 : .95) + Math.min(.18, car.speed * .0028);
   }
@@ -491,6 +510,7 @@ function camera(dt) {
 
 const lampBuf = new Float32Array(24);
 function render(dt) {
+  lookStep(dt);
   if (FLY.includes(screen)) return flight.render(screen);
   const theme = THEMES[mapId], c = camera(dt), ox = car.x, oz = car.z;
   const eye = [c.eye[0] - ox, c.eye[1], c.eye[2] - oz], tgt = [c.target[0] - ox, c.target[1], c.target[2] - oz];
@@ -1046,7 +1066,7 @@ function loop(now) {
     if (!Object.hasOwn(CARS, save.sel.car)) save.sel.car = 'challenger';
     await getModel('challenger', k => $('loadBar').style.width = k * 100 + '%');
     if (save.sel.car !== 'challenger') { $('loadText').textContent = 'Araban hazırlanıyor…'; await getModel(save.sel.car, k => $('loadBar').style.width = k * 100 + '%').catch(() => {}); }
-    flight = Flight({ R, A, $, save, persist, keys, fmt, popup, result: flightResult, mpFinish: mpFlightFinish, mp: () => mp, tex: k => world.tex[k], planeModel: () => models[save.sel.plane] || models.cessna, modelOf: id => models[id] || models.cessna });
+    flight = Flight({ R, A, $, save, persist, keys, fmt, popup, result: flightResult, mpFinish: mpFlightFinish, mp: () => mp, tex: k => world.tex[k], planeModel: () => models[save.sel.plane] || models.cessna, modelOf: id => models[id] || models.cessna, look: () => look });
     newWorld(); show('menu'); dailyReward(); grantRanks(); applyLayout(); sendScore();
     $('btnPolice').onclick = () => { policeMode = true; towMode = false; daily = false; startRun(); };
     $('btnHorn').onclick = horn; $('btnNitro').onclick = useNitro;
