@@ -239,7 +239,12 @@ function Renderer(canvas) {
       if (d.mesh.inst) gl.drawElementsInstanced(gl.TRIANGLES, d.mesh.n, d.mesh.type, 0, d.mesh.inst); else gl.drawElements(gl.TRIANGLES, d.mesh.n, d.mesh.type, 0);
     };
     gl.disable(gl.BLEND);
-    for (const d of f.draws) if (!d.blend) draw(d);
+    for (const d of f.draws) if (!d.blend && !d.lay) draw(d);
+    /* flat ground layers come last, in a fixed order and without writing depth: a later layer always covers
+       an earlier one, however weak the phone's depth precision is, while cars, planes and buildings stay on top */
+    gl.depthMask(false);
+    for (const d of f.draws.filter(x => x.lay && !x.blend).sort((a, b) => a.lay - b.lay)) draw(d);
+    gl.depthMask(true);
     /* sky behind everything */
     gl.useProgram(sky.p); for (const k in env) set(sky.u[k], env[k]);
     set(sky.u.uInv, M.invert(vp)); set(sky.u.uCam, f.cam); gl.depthFunc(gl.LEQUAL); gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3);

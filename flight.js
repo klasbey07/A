@@ -14,7 +14,7 @@ let flats = [], pads = [], spots = []; /* spots: small flat patches, one under e
 function height(x, z) {
   let h = land(x, z);
   for (const f of flats) { const d = Math.hypot(x - f.x, z - f.z); if (d < 160) { const t = clamp((d - 95) / 65, 0, 1); h = f.y + (h - f.y) * t * t * (3 - 2 * t); } }
-  for (const p of pads) { const d = Math.max(Math.abs(x - p.x) - p.hx, Math.abs(z - p.z) - p.hz, 0); if (d < 500) { const t = d / 500; h = p.y - 2.5 + (h - p.y + 2.5) * t * t * (3 - 2 * t); } }
+  for (const p of pads) { const d = Math.max(Math.abs(x - p.x) - p.hx, Math.abs(z - p.z) - p.hz, 0); if (d < 500) { const t = d / 500; h = p.y - 7 + (h - p.y + 7) * t * t * (3 - 2 * t); } }
   for (const q of spots) {
     if (Math.abs(x - q.x) > q.r + q.blend || Math.abs(z - q.z) > q.r + q.blend) continue;
     const d = Math.max(Math.hypot(x - q.x, z - q.z) - q.r, 0); if (d < q.blend) { const t = d / q.blend; h = q.y + (h - q.y) * t * t * (3 - 2 * t); }
@@ -176,7 +176,7 @@ function Flight(app) {
   async function loadPort() {
     portAsked = true;
     try {
-      let buf = await (await fetch('airport.bin')).arrayBuffer();
+      let buf = await (await fetch('airport.bin?v=36')).arrayBuffer();
       if (new Uint8Array(buf, 0, 2)[0] === 0x1f) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
       const hl = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))), base = 4 + hl;
       const grid = new Map();
@@ -185,7 +185,8 @@ function Flight(app) {
         for (let i = 0; i < m.nv; i++) for (let c = 0; c < 3; c++) { v[i * 8 + c] = d.getFloat32(i * 16 + c * 4, true); v[i * 8 + 3 + c] = d.getInt8(i * 16 + 12 + c) / 127; }
         if (m.k === 'asphalt' || m.k === 'shoulder' || m.k === 'concrete') for (let i = 0; i < m.nv; i++) { v[i * 8 + 6] = v[i * 8] / 14; v[i * 8 + 7] = v[i * 8 + 2] / 14; }
         const idx = new Uint32Array(buf.slice(base + m.i, base + m.i + m.ni * 4)); if (!m.k || m.k === 'glass') raise(grid, v, idx);
-        return { kind: m.k, mesh: R.mesh(v, idx), color: [...m.c, 1] };
+        let flat = true; for (let i = 1; i < v.length; i += 8) if (v[i] > 1) { flat = false; break; }
+        return { flat, kind: m.k, mesh: R.mesh(v, idx), color: [...m.c, 1] };
       });
       port.grid = grid;
     } catch (e) { portAsked = false; app.popup('Havalimanı yüklenemedi', true); }
@@ -244,22 +245,22 @@ function Flight(app) {
     for (const p of PORTS) {
       if (Math.hypot(plane.x - p.x, plane.z - p.z) > 7000) continue;
       const here = y => M.trans(p.x - ox, y, p.z - oz), lay = (mesh, y, color, extra) => out.push({ mesh, model: here(y), color, rough: .92, noShadow: true, ...extra });
-      lay(ground.grass, Y - 1.9, [1, 1, 1, 1], { tex: ground.grassTex }); lay(ground.skirt, Y - 1.9, [.2, .17, .12, 1]);
+      lay(ground.grass, Y - .75, [1, 1, 1, 1], { tex: ground.grassTex, lay: 1 }); lay(ground.skirt, Y - .75, [.2, .17, .12, 1]);
       if (port) for (const m of port) {
         const tex = m.kind === 'concrete' ? ground.concrete : m.kind === 'asphalt' || m.kind === 'shoulder' ? ground.asphalt : null;
-        lay(m.mesh, Y - .55, tex ? [1, 1, 1, 1] : m.color, { tex, lay: { shoulder: 4, asphalt: 10, concrete: 14, paint: 30 }[m.kind] || 2, ...(m.kind === 'glass' ? { rough: .08, metal: .85, emis: [.15, .2, .25] } : m.kind === 'paint' ? { emis: [.12, .12, .12] } : null) });
+        lay(m.mesh, Y - .55, tex ? [1, 1, 1, 1] : m.color, { tex, lay: m.flat ? { shoulder: 4, asphalt: 10, concrete: 14, paint: 30 }[m.kind] || 2 : 0, ...(m.kind === 'glass' ? { rough: .08, metal: .85, emis: [.15, .2, .25] } : m.kind === 'paint' ? { emis: [.12, .12, .12] } : null) });
       }
       lay(paving.run, Y - .55, [.5, .5, .52, 1], { tex: ground.asphalt, lay: 22 }); lay(paving.link, Y - .55, [1, 1, 1, 1], { tex: ground.asphalt, lay: 18 });
       lay(paving.white, Y - .55, [.85, .85, .82, 1], { emis: [.25, .25, .25], lay: 36 }); lay(paving.yellow, Y - .55, [1, .65, 0, 1], { emis: [.5, .3, 0], lay: 36 });
       lay(paving.lamp, Y - .55, [1, .8, .4, 1], { emis: [3, 2.2, .8] });
       if (!city) continue;
-      for (const q of p.sites) { const k = q.scale, model = M.mul(M.mul(M.trans(q.x - ox, q.y - .3, q.z - oz), M.rotY(q.turn)), [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1]); for (const part of city[q.name]) out.push({ ...part, model, noShadow: true, lay: q.name === 'city' ? 2 : 0 }); }
+      for (const q of p.sites) { const k = q.scale, model = M.mul(M.mul(M.trans(q.x - ox, q.y - .3, q.z - oz), M.rotY(q.turn)), [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1]); for (const part of city[q.name]) out.push({ ...part, model, noShadow: true }); }
     }
   }
   let ground = null;
   function buildGround() {
     const sheet = (hx, hz) => { const g = new Geo(); g.quad([-hx, 0, hz], [hx, 0, hz], [hx, 0, -hz], [-hx, 0, -hz], [0, 0, hx / 9, hz / 9], [0, 1, 0]); return g.make(R); };
-    const skirt = new Geo(); for (const [x, z, w, d] of [[-760, 0, 1, 3500], [760, 0, 1, 3500], [0, -1750, 1520, 1], [0, 1750, 1520, 1]]) skirt.box(x, -1.5, z, w, 3, d);
+    const skirt = new Geo(); for (const [x, z, w, d] of [[-760, 0, 1, 3500], [760, 0, 1, 3500], [0, -1750, 1520, 1], [0, 1750, 1520, 1]]) skirt.box(x, -3, z, w, 6, d);
     return { grass: sheet(760, 1750), skirt: skirt.make(R), grassTex: grain([86, 110, 58], 46), asphalt: grain([74, 76, 80], 34), concrete: grain([164, 162, 156], 26, true) };
   }
   const openPorts = () => {
