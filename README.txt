@@ -20,3 +20,5 @@ grant select, insert on scores to anon;
 Yıldırım GT modeli: Ddiaz Design, https://skfb.ly/pRqzr, CC BY-NC-SA 4.0 (dönüştürüldü, rozet ve yazılar kaldırıldı). gt2000.bin aynı lisansla paylaşılır.
 
 Havalimanı: "International airport - fictional civil airport" https://skfb.ly/pQyzw - hannes.thurnherr, CC BY-NC 4.0 (ticari kullanılamaz), hafifletildi.
+
+Binalar: Jungle Jim (https://skfb.ly/pQ8YF) ve Riyan (https://skfb.ly/pQDu7), CC BY 4.0.
