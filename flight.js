@@ -10,11 +10,15 @@ const hash = (x, z) => { let h = Math.imul(x, 374761393) + Math.imul(z, 66826526
 function noise(x, z) { const i = Math.floor(x), j = Math.floor(z); let u = x - i, v = z - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v) + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v; }
 const fbm = (x, z) => noise(x, z) * .55 + noise(x * 2.1 + 17, z * 2.1) * .28 + noise(x * 4.3, z * 4.3 + 31) * .12 + noise(x * 9, z * 9) * .05;
 /* cargo delivery sites flatten the land under them */
-let flats = [], pads = [];
+let flats = [], pads = [], spots = []; /* spots: small flat patches, one under each building */
 function height(x, z) {
   let h = land(x, z);
   for (const f of flats) { const d = Math.hypot(x - f.x, z - f.z); if (d < 160) { const t = clamp((d - 95) / 65, 0, 1); h = f.y + (h - f.y) * t * t * (3 - 2 * t); } }
   for (const p of pads) { const d = Math.max(Math.abs(x - p.x) - p.hx, Math.abs(z - p.z) - p.hz, 0); if (d < 500) { const t = d / 500; h = p.y - 2.5 + (h - p.y + 2.5) * t * t * (3 - 2 * t); } }
+  for (const q of spots) {
+    if (Math.abs(x - q.x) > q.r + q.blend || Math.abs(z - q.z) > q.r + q.blend) continue;
+    const d = Math.max(Math.hypot(x - q.x, z - q.z) - q.r, 0); if (d < q.blend) { const t = d / q.blend; h = q.y + (h - q.y) * t * t * (3 - 2 * t); }
+  }
   return h;
 }
 const surf = (x, z) => { const p = pads.find(q => Math.abs(x - q.x) <= q.hx && Math.abs(z - q.z) <= q.hz); return p ? p.y : height(x, z); };
@@ -85,7 +89,7 @@ function Flight(app) {
     for (let n = 0; n < 230; n++) {
       const x = t.x + r() * TILE, z = t.z + r() * TILE, h = height(x, z), sc = .7 + r() * .9, rot = r() * 6.28;
       if (mode === 'cargo' && race?.rings.some(g => Math.hypot(x - g.x, z - g.z) < 95)) continue;
-      if (pads.some(p => Math.abs(x - p.x) < p.hx + 420 && Math.abs(z - p.z) < p.hz + 60)) continue;
+      if (pads.some(p => Math.abs(x - p.x) < p.hx + 60 && Math.abs(z - p.z) < p.hz + 60) || spots.some(q => Math.hypot(x - q.x, z - q.z) < q.r)) continue;
       if (h < SEA + 3 || h > 120 || (Math.abs(x) < 190 && z > -350 && z < 1150) || noise(x / 260, z / 260 + 3) < .46) continue;
       inst.push(x - t.x, h - .4, z - t.z, sc, rot); t.list.push([x, z, h, sc]);
     }
@@ -122,7 +126,7 @@ function Flight(app) {
     cam.yaw = 0; cam.pitch = 0; smoke = [];
   }
   function start(o) { // { mode: 'free' | 'race', seed, slot, mp }
-    mode = o.mode; flats = []; pads = []; line = null; spawn(o.slot);
+    mode = o.mode; flats = []; pads = []; spots = []; line = null; spawn(o.slot);
     race = { mp: !!o.mp, rings: timed() ? course(o.seed).slice(0, mode === 'cargo' ? 8 : RINGS).map(r => mode === 'cargo' ? { ...r, ground: Math.max(height(r.x, r.z), SEA + 4), y: Math.max(height(r.x, r.z), SEA + 4) + .6 } : r) : [], next: 0, t: 0, count: timed() ? 3 : 0, goAt: performance.now() + 3000, done: false };
     if (mode === 'cargo') flats = race.rings.map(r => ({ x: r.x, z: r.z, y: r.ground }));
     race.box = null; race.pts = 0; race.landed = []; for (const t of tiles.values()) freeTile(t); tiles.clear(); $('fDrop').hidden = mode !== 'cargo';
@@ -132,30 +136,63 @@ function Flight(app) {
     if (mode === 'cargo') app.popup('Dairenin üstünde BIRAK tuşuna (B) bas');
     if (mode === 'free') app.popup('Gazı aç ve kalk');
   }
-  function show() { mode = 'show'; line = null; if (flats.length || pads.length) { flats = []; pads = []; for (const t of tiles.values()) freeTile(t); tiles.clear(); } spawn(); race = { rings: [], next: 0 }; stream(999); }
+  function show() { mode = 'show'; line = null; if (flats.length || pads.length) { flats = []; pads = []; spots = []; for (const t of tiles.values()) freeTile(t); tiles.clear(); } spawn(); race = { rings: [], next: 0 }; stream(999); }
 
   /* ---------- passenger flights between two airports ----------
      Airport model: "International airport - fictional civil airport" by hannes.thurnherr, CC BY-NC 4.0, lightened.
      Local coordinates: runway along z at x = +640, terminal near z = -700, taxiway at x = 457. */
   const PORTS = [{ x: 3000, z: 0, name: 'Batı Havalimanı' }, { x: 3000, z: 8000, name: 'Kuzey Havalimanı' }], BIG = 2.2, GATE = [230, -200];
   let port = null, city = null, portAsked = false, line = null;
+  const CELL = 6, key2 = (x, z) => (Math.floor(x / CELL) + 512) * 1024 + Math.floor(z / CELL) + 512;
+  function raise(grid, v, idx) {
+    for (let i = 0; i < idx.length; i += 3) {
+      const t = [idx[i] * 8, idx[i + 1] * 8, idx[i + 2] * 8], top = Math.max(v[t[0] + 1], v[t[1] + 1], v[t[2] + 1]); if (top < 4) continue;
+      const xs = t.map(o => v[o]), zs = t.map(o => v[o + 2]), x1 = Math.max(...xs), z1 = Math.max(...zs); if (x1 - Math.min(...xs) > 200 || z1 - Math.min(...zs) > 200) continue;
+      for (let x = Math.min(...xs); x < x1 + CELL; x += CELL) for (let z = Math.min(...zs); z < z1 + CELL; z += CELL) { const k = key2(Math.min(x, x1), Math.min(z, z1)); if (!(grid.get(k) >= top)) grid.set(k, top); }
+    }
+    return grid;
+  }
+  function places() {
+    const list = TOWERS.map((t, i) => ['b' + i % 8, t.x, t.z, (i % 4) * 1.5708, -.7]);
+    list.push(['city', -1300, -300, 0, -.6]);
+    return list;
+  }
+  function hitBuilding() {
+    if (!pads.length || (line && plane.ground && plane.v < 30)) return false;
+    const half = line ? [20, 17] : [4, 5], fx = Math.sin(plane.yaw), fz = Math.cos(plane.yaw);
+    const points = [[0, 0], [half[0], 0], [-half[0], 0], [0, half[1]], [0, -half[1]]].map(([f, s]) => [plane.x + fx * f + fz * s, plane.z + fz * f - fx * s]);
+    for (const p of PORTS) {
+      if (Math.abs(plane.x - p.x) > 1800 || Math.abs(plane.z - p.z) > 1850) continue;
+      for (const [x, z] of points) {
+        if (port && plane.y < SEA + 8.8 + (port.grid.get(key2(x - p.x, z - p.z)) || -99)) return true;
+        if (city) for (const q of p.sites) {
+          const dx = (x - q.x) / q.scale, dz = (z - q.z) / q.scale, c = Math.cos(q.turn), n = Math.sin(q.turn), h = city[q.name].grid.get(key2(dx * c - dz * n, dx * n + dz * c));
+          if (h && plane.y < q.y - .3 + h * q.scale) return true;
+        }
+      }
+    }
+    return false;
+  }
   async function loadPort() {
     portAsked = true;
     try {
       let buf = await (await fetch('airport.bin')).arrayBuffer();
       if (new Uint8Array(buf, 0, 2)[0] === 0x1f) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
       const hl = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))), base = 4 + hl;
+      const grid = new Map();
       port = head.map(m => {
         const d = new DataView(buf, base + m.v, m.nv * 16), v = new Float32Array(m.nv * 8);
         for (let i = 0; i < m.nv; i++) for (let c = 0; c < 3; c++) { v[i * 8 + c] = d.getFloat32(i * 16 + c * 4, true); v[i * 8 + 3 + c] = d.getInt8(i * 16 + 12 + c) / 127; }
-        if (m.k === 'asphalt' || m.k === 'concrete') for (let i = 0; i < m.nv; i++) { v[i * 8 + 6] = v[i * 8] / 14; v[i * 8 + 7] = v[i * 8 + 2] / 14; }
-        return { kind: m.k, mesh: R.mesh(v, new Uint32Array(buf.slice(base + m.i, base + m.i + m.ni * 4))), color: [...m.c, 1] };
+        if (m.k === 'asphalt' || m.k === 'shoulder' || m.k === 'concrete') for (let i = 0; i < m.nv; i++) { v[i * 8 + 6] = v[i * 8] / 14; v[i * 8 + 7] = v[i * 8 + 2] / 14; }
+        const idx = new Uint32Array(buf.slice(base + m.i, base + m.i + m.ni * 4)); if (!m.k || m.k === 'glass') raise(grid, v, idx);
+        return { kind: m.k, mesh: R.mesh(v, idx), color: [...m.c, 1] };
       });
+      port.grid = grid;
     } catch (e) { portAsked = false; app.popup('Havalimanı yüklenemedi', true); }
   }
   /* skyscrapers: four glass towers with painted windows, reused around both airports */
   const TOWERS = [];
-  for (let i = 0; i < 26; i++) { const side = i % 2; TOWERS.push({ x: side ? -780 - (i % 5) * 75 : -330 + (i % 7) * 95, z: side ? -900 + (i >> 1) * 140 : -1250 - (i % 3) * 110, k: i % 4, w: 30 + (i * 7) % 18, h: 55 + (i * 37) % 95 }); }
+  for (let i = 0; i < 26; i++) { TOWERS.push({ x: -745 - (i % 2) * 80, z: -1500 + i * 115, k: i % 4, w: 30 + (i * 7) % 18, h: 55 + (i * 37) % 95 }); }
   /* a repeating noise texture drawn on a canvas */
   function grain(base, spread, lines) {
     const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
@@ -172,11 +209,12 @@ function Flight(app) {
       const hl = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))), base = 4 + hl;
       const texs = await Promise.all(head.tex.map(async t => R.texture(await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + t)).blob()))));
       const out = {};
-      for (const [name, parts] of Object.entries(head.m)) out[name] = parts.map(m => {
+      for (const [name, parts] of Object.entries(head.m)) { const grid = new Map(); out[name] = parts.map(m => {
         const d = new DataView(buf, base + m.v, m.nv * 24), v = new Float32Array(m.nv * 8);
         for (let i = 0; i < m.nv; i++) { const o = i * 24; for (let c = 0; c < 3; c++) { v[i * 8 + c] = d.getFloat32(o + c * 4, true); v[i * 8 + 3 + c] = d.getInt8(o + 12 + c) / 127; } v[i * 8 + 6] = d.getFloat32(o + 16, true); v[i * 8 + 7] = d.getFloat32(o + 20, true); }
-        return { mesh: R.mesh(v, new Uint32Array(buf.slice(base + m.i, base + m.i + m.ni * 4))), tex: m.t < 0 ? undefined : texs[m.t], color: [...m.c, 1], rough: .7, emis: [.06, .06, .06] };
-      });
+        const idx = new Uint32Array(buf.slice(base + m.i, base + m.i + m.ni * 4)); raise(grid, v, idx);
+        return { mesh: R.mesh(v, idx), tex: m.t < 0 ? undefined : texs[m.t], color: [...m.c, 1], rough: .7, emis: [.06, .06, .06] };
+      }); out[name].grid = grid; }
       city = out;
     } catch (e) { cityAsked = false; app.popup('Binalar yüklenemedi', true); }
   }
@@ -206,18 +244,16 @@ function Flight(app) {
     for (const p of PORTS) {
       if (Math.hypot(plane.x - p.x, plane.z - p.z) > 7000) continue;
       const here = y => M.trans(p.x - ox, y, p.z - oz), lay = (mesh, y, color, extra) => out.push({ mesh, model: here(y), color, rough: .92, noShadow: true, ...extra });
-      lay(ground.grass, Y + .15, [1, 1, 1, 1], { tex: ground.grassTex }); lay(ground.skirt, Y + .15, [.2, .17, .12, 1]);
+      lay(ground.grass, Y - .7, [1, 1, 1, 1], { tex: ground.grassTex }); lay(ground.skirt, Y - .7, [.2, .17, .12, 1]);
       if (port) for (const m of port) {
-        const tex = m.kind === 'asphalt' || m.kind === 'concrete' ? ground[m.kind] : null;
-        lay(m.mesh, Y + .8, tex ? [1, 1, 1, 1] : m.color, { tex, ...(m.kind === 'glass' ? { rough: .08, metal: .85, emis: [.15, .2, .25] } : m.kind === 'paint' ? { emis: [.12, .12, .12] } : null) });
+        const tex = m.kind === 'concrete' ? ground.concrete : m.kind === 'asphalt' || m.kind === 'shoulder' ? ground.asphalt : null;
+        lay(m.mesh, Y + .8, tex ? [1, 1, 1, 1] : m.color, { tex, lay: { shoulder: 4, asphalt: 10, concrete: 14, paint: 30 }[m.kind] || 2, ...(m.kind === 'glass' ? { rough: .08, metal: .85, emis: [.15, .2, .25] } : m.kind === 'paint' ? { emis: [.12, .12, .12] } : null) });
       }
-      lay(paving.run, Y + .8, [.5, .5, .52, 1], { tex: ground.asphalt }); lay(paving.link, Y + .8, [1, 1, 1, 1], { tex: ground.asphalt });
-      lay(paving.white, Y + .8, [.85, .85, .82, 1], { emis: [.25, .25, .25] }); lay(paving.yellow, Y + .8, [1, .65, 0, 1], { emis: [.5, .3, 0] });
+      lay(paving.run, Y + .8, [.5, .5, .52, 1], { tex: ground.asphalt, lay: 22 }); lay(paving.link, Y + .8, [1, 1, 1, 1], { tex: ground.asphalt, lay: 18 });
+      lay(paving.white, Y + .8, [.85, .85, .82, 1], { emis: [.25, .25, .25], lay: 36 }); lay(paving.yellow, Y + .8, [1, .65, 0, 1], { emis: [.5, .3, 0], lay: 36 });
       lay(paving.lamp, Y + .8, [1, .8, .4, 1], { emis: [3, 2.2, .8] });
       if (!city) continue;
-      const put = (name, x, z, turn) => { const model = M.mul(M.trans(p.x + x - ox, Y, p.z + z - oz), M.rotY(turn)); for (const part of city[name]) out.push({ ...part, model, noShadow: true }); };
-      TOWERS.forEach((t, i) => put('b' + i % 8, t.x, t.z, (i % 4) * 1.5708));
-      put('city', -1250, 300, 0); put('city', -1250, -700, 1.5708);
+      for (const q of p.sites) { const k = q.scale, model = M.mul(M.mul(M.trans(q.x - ox, q.y - .3, q.z - oz), M.rotY(q.turn)), [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1]); for (const part of city[q.name]) out.push({ ...part, model, noShadow: true, lay: q.name === 'city' ? 2 : 0 }); }
     }
   }
   let ground = null;
@@ -226,7 +262,21 @@ function Flight(app) {
     const skirt = new Geo(); for (const [x, z, w, d] of [[-760, 0, 1, 3500], [760, 0, 1, 3500], [0, -1750, 1520, 1], [0, 1750, 1520, 1]]) skirt.box(x, -1.5, z, w, 3, d);
     return { grass: sheet(760, 1750), skirt: skirt.make(R), grassTex: grain([86, 110, 58], 46), asphalt: grain([74, 76, 80], 34), concrete: grain([164, 162, 156], 26, true) };
   }
-  const openPorts = () => { pads = PORTS.map(p => ({ x: p.x, z: p.z, hx: 760, hz: 1750, y: SEA + 8 })); for (const t of tiles.values()) freeTile(t); tiles.clear(); };
+  const openPorts = () => {
+    pads = PORTS.map(p => ({ x: p.x, z: p.z, hx: 760, hz: 1750, y: SEA + 8 })); spots = [];
+    const made = [];
+    for (const p of PORTS) {
+      p.sites = [];
+      for (const [name, bx, bz, turn] of places()) {
+        const x = p.x + bx, z = p.z + bz, y = height(x, z), big = name === 'city';
+        if (y < SEA + 2) continue; /* lakes stay lakes */
+        const site = { name, x, z, y, turn, scale: big ? .55 : 1, r: big ? 330 : 62, blend: big ? 160 : 80 };
+        p.sites.push(site); made.push(site);
+      }
+    }
+    spots = made;
+    for (const t of tiles.values()) freeTile(t); tiles.clear();
+  };
   function airStart() {
     const y = SEA + 8; openPorts();
     const A = PORTS[0];
@@ -240,12 +290,15 @@ function Flight(app) {
     const s = line, P = plane, [a, b] = PORTS; s.t += dt;
     const held = s.step === 'board' || s.step === 'push' || s.step === 'off';
     if (held) { P.v = 0; thr = 0; setThrottleUI(0); }
+    const offRunway = s.step === 'takeoff' && P.ground && Math.abs(P.x - a.x - 640) > 35;
+    if (!['takeoff', 'cruise', 'land'].includes(s.step)) { P.pitch = Math.min(P.pitch, 0); P.ground = true; P.y = s.y; P.vy = 0; }
+    else if (offRunway) P.pitch = Math.min(P.pitch, 0);
     const taxiing = s.step === 'taxi' || s.step === 'park';
     if (taxiing && s.wp.length) follow(dt, inp);
     if (s.step === 'board') { if (s.t > 8) next('push', 'Kapılar kapandı, geri itiliyor'); }
     else if (s.step === 'push') {
       if (s.t < 6) P.x += 17 * dt; else P.yaw = -Math.PI / 2 + Math.min(1, (s.t - 6) / 3) * Math.PI;
-      if (s.t > 9) { P.yaw = Math.PI / 2; path([at(a, 332, -200), at(a, 457, -200), at(a, 457, -1300), at(a, 640, -1300)]); next('taxi', 'Taksi izni verildi: sarı işaretleri izle'); }
+      if (s.t > 9) { P.yaw = Math.PI / 2; path([at(a, 332, -200), at(a, 457, -200), at(a, 457, -1300), at(a, 640, -1300)]); next('taxi', 'Taksi izni verildi: gaz koluyla hızını ayarla'); }
     } else if (s.step === 'taxi') { if (!s.wp.length) next('takeoff', 'Piste hizalan ve tam gaz ver'); }
     else if (s.step === 'takeoff') { if (!P.ground && P.y > s.y + 40) next('cruise', `${b.name} yönüne uç`); }
     else if (s.step === 'cruise') { if (Math.hypot(b.x + 640 - P.x, b.z - 1350 - P.z) < 2600) next('land', 'Yaklaşma: hızı kes, halkalardan süzül'); }
@@ -268,13 +321,15 @@ function Flight(app) {
     s.comfort = clamp(s.comfort, 20, 100);
   }
   /* taxi route: straight legs over pavement; the plane is held on the leg and steers itself unless you do */
-  function path(points) { line.from = points[0]; line.wp = points.slice(1); }
+  function path(points) { line.tv = 0; line.from = points[0]; line.wp = points.slice(1); }
   function follow(dt, inp) {
     const s = line, P = plane, a = s.from, b = s.wp[0], dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
     const along = clamp((P.x - a.x) * ux + (P.z - a.z) * uz, 0, len), cx = a.x + ux * along, cz = a.z + uz * along, off = Math.hypot(P.x - cx, P.z - cz);
     if (off > 9) { P.x = cx + (P.x - cx) * 9 / off; P.z = cz + (P.z - cz) * 9 / off; }
     const left = len - along, last = s.wp.length === 1;
-    P.v = Math.min(P.v, left < 60 ? 8 : 15); /* taxi speed limiter */
+    /* the throttle chooses the taxi speed (up to about 80 km/h), the brake stops; steering stays automatic */
+    const want = inp.brake ? 0 : thr * 22; s.tv = (s.tv || 0) + clamp(want - (s.tv || 0), -(inp.brake ? 12 : 6) * dt, 4 * dt);
+    P.v = Math.min(s.tv, left < 60 ? 10 : 22);
     let tx = a.x + ux * Math.min(len, along + 25), tz = a.z + uz * Math.min(len, along + 25);
     if (Math.abs(inp.roll + inp.rudder) < .1) { const d = Math.atan2(tx - P.x, tz - P.z) - P.yaw; P.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 2.5) * clamp(P.v / 3, 0, 1); }
     if (left < (last ? 10 : 22)) { s.from = s.wp.shift(); A.beep(660); const n = s.wp[0]; if (n) P.yaw = Math.atan2(n.x - s.from.x, n.z - s.from.z); }
@@ -379,7 +434,7 @@ function Flight(app) {
     race.rings.forEach((r, i) => {
       if (i > race.next + 1) return;
       const at = M.trans(r.x - ox, r.y, r.z - oz);
-      add(a.flat, at, [1, 1, 1, 1], { tex: a.pad, cut: .5, emis: i === race.next ? [.5, .5, .5] : [.1, .1, .1] });
+      add(a.flat, at, [1, 1, 1, 1], { tex: a.pad, cut: .5, lay: 4, emis: i === race.next ? [.5, .5, .5] : [.1, .1, .1] });
       add(a.posts, at, [.05, .05, .06, 1]); add(a.lamps, at, [1, .6, .1, 1], { emis: Math.sin(time * 6) > 0 ? [5, 5, 5] : [.6, .6, .6] });
       if (i === race.next) add(a.arrow, M.mul(M.trans(r.x - ox, r.y + 22 + Math.sin(time * 3) * 3, r.z - oz), M.rotY(time * 1.5)), [1, .2, .01, 1], { emis: [1.5, 1.5, 1.5] });
     });
@@ -389,6 +444,7 @@ function Flight(app) {
     if (f.vy < -8) { const at = M.trans(f.x - ox, f.y, f.z - oz); add(a.red, at, [.8, .05, .02, 1]); add(a.white, at, [.85, .85, .82, 1]); add(a.rope, at, [.05, .05, .05, 1]); }
   }
   function obstacle() {
+    if (hitBuilding()) return true;
     if (mode === 'cargo') for (let i = 0; i < race.rings.length; i++) for (const [k, x, z, w] of LAYOUT[i % 3]) { const r = race.rings[i]; if (Math.hypot(plane.x - r.x - x, plane.z - r.z - z) < w * .4 && plane.y < r.ground + (k === 'chimney' ? w * 2.5 : w * .8)) return true; }
     for (const b of BOXES) if (plane.x > b[0] - 4 && plane.x < b[1] + 4 && plane.z > b[2] - 3 && plane.z < b[3] + 3 && plane.y < b[4]) return true;
     for (const t of tiles.values()) {
@@ -512,7 +568,7 @@ function Flight(app) {
     }
     out.push({ mesh: b.sea, model: M.trans(0, SEA, 0), color: [.015,.07,.11,1], rough: .12, metal: 0, wet: 1, car: true, noShadow: true });
     const at = M.trans(-ox, 0, -oz), solid = (mesh, color, extra) => out.push(Object.assign({ mesh, model: at, color, rough: .8 }, extra));
-    solid(b.runway, [1,1,1,1], { tex: app.tex(theme.ground === 'snow' ? 'snowRoad' : 'road'), noShadow: true }); solid(b.apron, [.6,.6,.62,1], { tex: app.tex('gravel'), noShadow: true });
+    solid(b.runway, [1,1,1,1], { tex: app.tex(theme.ground === 'snow' ? 'snowRoad' : 'road'), noShadow: true, lay: 4 }); solid(b.apron, [.6,.6,.62,1], { tex: app.tex('gravel'), noShadow: true, lay: 4 });
     solid(b.walls, [.55,.56,.58,1]); solid(b.roofs, [.22,.04,.03,1], { metal: .5, rough: .5 }); solid(b.glass, [.02,.07,.1,1], { metal: .8, rough: .15, emis: night ? [8,6,3] : [0,0,0] });
     solid(b.dark, [.05,.05,.06,1]); solid(b.sock, [.9,.18,.02,1]); solid(b.lights, [1,.75,.3,1], { emis: night ? [7,6,4] : [.5,.4,.2], noShadow: true });
     race.rings.forEach((r, i) => {
@@ -537,7 +593,7 @@ function Flight(app) {
       eye[1] = Math.max(eye[1], height(eye[0] + ox, eye[2] + oz) + 2, SEA + 2);
       tgt = [f[0] * 10, plane.y + 2.5 + f[1] * 10, f[2] * 10]; fov = portrait ? 1.2 : 1;
     }
-    const view = M.look(eye, tgt), proj = M.persp(fov, R.gl.canvas.width / R.gl.canvas.height, pads.length ? 4 : 1.5, pads.length ? 12000 : 7000);
+    const view = M.look(eye, tgt), proj = M.persp(fov, R.gl.canvas.width / R.gl.canvas.height, pads.length ? 8 : 1.5, pads.length ? 12000 : 7000);
     if (line) airDraws(out, ox, oz, b.torus, b.crate); else if (pads.length) worldDraws(out, ox, oz);
     remotes(out, ox, oz, M.mul(proj, view), screen);
     const env = G.envOf(theme); env.uTime = time; env.uFog = theme.fog * .12 + .00012;
