@@ -14,9 +14,10 @@ let flats = [], pads = [];
 function height(x, z) {
   let h = land(x, z);
   for (const f of flats) { const d = Math.hypot(x - f.x, z - f.z); if (d < 160) { const t = clamp((d - 95) / 65, 0, 1); h = f.y + (h - f.y) * t * t * (3 - 2 * t); } }
-  for (const p of pads) { const d = Math.max(Math.abs(x - p.x) - p.hx, Math.abs(z - p.z) - p.hz, 0); if (d < 500) { const t = d / 500; h = p.y + (h - p.y) * t * t * (3 - 2 * t); } }
+  for (const p of pads) { const d = Math.max(Math.abs(x - p.x) - p.hx, Math.abs(z - p.z) - p.hz, 0); if (d < 500) { const t = d / 500; h = p.y - 2.5 + (h - p.y + 2.5) * t * t * (3 - 2 * t); } }
   return h;
 }
+const surf = (x, z) => { const p = pads.find(q => Math.abs(x - q.x) <= q.hx && Math.abs(z - q.z) <= q.hz); return p ? p.y : height(x, z); };
 const SITES = ['Köy', 'Fabrika', 'Çiftlik'], LAYOUT = [
   [['homeA', -48, 6, 13, 1.6], ['homeB', -56, -18, 15, 1.2], ['homeA', -46, 30, 12, 2.2], ['church', 52, 22, 19, -1.9], ['homeB', 50, -10, 14, -1.4], ['market', 12, -54, 14, 0], ['well', -18, -48, 7, .4], ['homeA', 24, 54, 13, 3.1]],
   [['hall', -58, 0, 30, 1.57], ['works', 56, -14, 28, -1.57], ['chimney', 48, 30, 8, 0], ['chimney', 60, 36, 8, 0], ['tank', 6, -56, 13, 0], ['tank', 22, -54, 13, 0], ['hall', -10, 62, 24, 3.14]],
@@ -146,20 +147,61 @@ function Flight(app) {
       port = head.map(m => {
         const d = new DataView(buf, base + m.v, m.nv * 16), v = new Float32Array(m.nv * 8);
         for (let i = 0; i < m.nv; i++) for (let c = 0; c < 3; c++) { v[i * 8 + c] = d.getFloat32(i * 16 + c * 4, true); v[i * 8 + 3 + c] = d.getInt8(i * 16 + 12 + c) / 127; }
-        return { mesh: R.mesh(v, new Uint32Array(buf.slice(base + m.i, base + m.i + m.ni * 4))), color: [...m.c, 1] };
+        if (m.k === 'asphalt' || m.k === 'concrete') for (let i = 0; i < m.nv; i++) { v[i * 8 + 6] = v[i * 8] / 14; v[i * 8 + 7] = v[i * 8 + 2] / 14; }
+        return { kind: m.k, mesh: R.mesh(v, new Uint32Array(buf.slice(base + m.i, base + m.i + m.ni * 4))), color: [...m.c, 1] };
       });
     } catch (e) { portAsked = false; app.popup('Havalimanı yüklenemedi', true); }
   }
   /* skyscrapers: four glass towers with painted windows, reused around both airports */
   const TOWERS = [];
   for (let i = 0; i < 26; i++) { const side = i % 2; TOWERS.push({ x: side ? -780 - (i % 5) * 75 : -330 + (i % 7) * 95, z: side ? -900 + (i >> 1) * 140 : -1250 - (i % 3) * 110, k: i % 4, w: 30 + (i * 7) % 18, h: 55 + (i * 37) % 95 }); }
+  /* a repeating noise texture drawn on a canvas */
+  function grain(base, spread, lines) {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+    x.fillStyle = `rgb(${base})`; x.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 9000; i++) { const d = (Math.random() - .5) * spread; x.fillStyle = `rgb(${base.map(v => v + d | 0)})`; x.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2, 1 + Math.random() * 2); }
+    if (lines) { x.fillStyle = 'rgba(40,40,40,.45)'; x.fillRect(0, 0, 256, 2); x.fillRect(0, 0, 2, 256); }
+    return R.texture(c);
+  }
+  /* glass or concrete facade: one texture tile = 8 floors by 8 windows */
+  function facade(k) {
+    const [frame, top, low] = [['#c9ced4', '#9cc3e6', '#2c4a68'], ['#2b3038', '#6d879c', '#101a26'], ['#d8d0c0', '#7f98a8', '#27343f'], ['#8fa5a8', '#9fd6cf', '#1d4448']][k];
+    const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+    x.fillStyle = frame; x.fillRect(0, 0, 256, 256);
+    for (let r = 0; r < 8; r++) for (let q = 0; q < 8; q++) {
+      const X = q * 32 + (k === 2 ? 6 : 2), Y = r * 32 + 5, W = k === 2 ? 20 : 28, g = x.createLinearGradient(X, Y, X + W, Y + 24);
+      g.addColorStop(0, top); g.addColorStop(.55, low); g.addColorStop(1, top); x.fillStyle = (r * 5 + q * 7 + k) % 13 ? g : '#ffdc9a'; x.fillRect(X, Y, W, 24);
+      x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(X, Y, W, 3); x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(X + W / 2 - 1, Y, 2, 24);
+    }
+    return R.texture(c);
+  }
+  /* box with window tiles of equal size on every building */
+  function block(w, h, d, y0, cx = 0, cz = 0) {
+    const g = new Geo(), x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2, y1 = y0 + h, v = h / 28;
+    for (const [p, q, n, len] of [[[x0, z1], [x1, z1], [0, 0, 1], w], [[x1, z0], [x0, z0], [0, 0, -1], w], [[x1, z1], [x1, z0], [1, 0, 0], d], [[x0, z0], [x0, z1], [-1, 0, 0], d]])
+      g.quad([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]], [0, v, len / 24, 0], n);
+    return g;
+  }
   function buildCity() {
-    return [['#5d87a8', '#cfe8ff'], ['#3d4a5c', '#ffd98a'], ['#8a9aa6', '#eef6fa'], ['#2f5f63', '#bff3e4']].map(([wall, lit], k) => {
-      const c = document.createElement('canvas'); c.width = 128; c.height = 256; const x = c.getContext('2d');
-      x.fillStyle = wall; x.fillRect(0, 0, 128, 256);
-      for (let r = 0; r < 24; r++) for (let q = 0; q < 8; q++) { x.fillStyle = (r * 7 + q * 3 + k) % 5 ? '#1b2a3a' : lit; x.fillRect(q * 16 + 3, r * 10.6 + 3, k % 2 ? 10 : 13, 6); }
-      const g = new Geo(); g.box(0, .5, 0, 1, 1, 1); return { mesh: g.make(R), tex: R.texture(c, true, false) };
+    const tex = [0, 1, 2, 3].map(facade), flatBox = (...a) => { const g = new Geo(); g.box(...a); return g.make(R); };
+    return TOWERS.map((t, i) => {
+      const w = t.w, h = t.h, mid = h * .68, parts = [
+        { mesh: block(w * 1.45, 10, w * 1.45, 0).make(R), tex: tex[(t.k + 2) % 4] },
+        { mesh: block(w, mid - 10, w, 10).make(R), tex: tex[t.k] },
+        { mesh: block(w * .76, h - mid, w * (i % 3 ? .76 : 1), mid).make(R), tex: tex[t.k] },
+        { mesh: flatBox(0, 10.3, 0, w * 1.5, .8, w * 1.5), color: [.3, .3, .32, 1] },
+        { mesh: flatBox(0, mid + .5, 0, w * 1.05, 1.2, w * 1.05), color: [.35, .36, .38, 1] },
+        { mesh: flatBox(0, h + 1.5, 0, w * .4, 3, w * .35), color: [.12, .13, .14, 1] }
+      ];
+      if (i % 2) parts.push({ mesh: flatBox(0, h + 12, 0, .8, 20, .8), color: [.5, .5, .55, 1] }, { mesh: flatBox(0, h + 23, 0, 1.6, 1.6, 1.6), color: [1, .05, .02, 1], emis: [5, .2, .1] });
+      return parts.map(p => ({ color: [1, 1, 1, 1], rough: p.tex ? .2 : .8, metal: p.tex ? .35 : .1, emis: p.tex ? [.1, .1, .1] : undefined, ...p }));
     });
+  }
+  let ground = null;
+  function buildGround() {
+    const sheet = (hx, hz) => { const g = new Geo(); g.quad([-hx, 0, hz], [hx, 0, hz], [hx, 0, -hz], [-hx, 0, -hz], [0, 0, hx / 9, hz / 9], [0, 1, 0]); return g.make(R); };
+    const skirt = new Geo(); for (const [x, z, w, d] of [[-760, 0, 1, 3500], [760, 0, 1, 3500], [0, -1750, 1520, 1], [0, 1750, 1520, 1]]) skirt.box(x, -1.5, z, w, 3, d);
+    return { grass: sheet(760, 1750), skirt: skirt.make(R), grassTex: grain([86, 110, 58], 46), asphalt: grain([74, 76, 80], 34), concrete: grain([164, 162, 156], 26, true) };
   }
   function airStart() {
     const y = SEA + 8; pads = PORTS.map(p => ({ x: p.x, z: p.z, hx: 760, hz: 1750, y }));
@@ -215,10 +257,16 @@ function Flight(app) {
   function airDraws(out, ox, oz, torus, crate) {
     const s = line, mat = (x, y, z, sx, sy, sz) => M.mul(M.trans(x - ox, y, z - oz), [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 1]);
     if (!city) city = buildCity();
+    if (!ground) ground = buildGround();
     for (const p of PORTS) {
       if (Math.hypot(plane.x - p.x, plane.z - p.z) > 6500) continue;
-      if (port) for (const m of port) out.push({ mesh: m.mesh, model: M.trans(p.x - ox, s.y + .8, p.z - oz), color: m.color, rough: .85, noShadow: true });
-      for (const t of TOWERS) out.push({ mesh: city[t.k].mesh, tex: city[t.k].tex, model: mat(p.x + t.x, s.y, p.z + t.z, t.w, t.h, t.w), color: [1, 1, 1, 1], rough: .25, metal: .3, emis: [.12, .12, .12], noShadow: true });
+      const here = y => M.trans(p.x - ox, y, p.z - oz), lay = (mesh, y, color, extra) => out.push({ mesh, model: here(y), color, rough: .92, noShadow: true, ...extra });
+      lay(ground.grass, s.y + .15, [1, 1, 1, 1], { tex: ground.grassTex }); lay(ground.skirt, s.y + .15, [.2, .17, .12, 1]);
+      if (port) for (const m of port) {
+        const tex = m.kind === 'asphalt' || m.kind === 'concrete' ? ground[m.kind] : null;
+        lay(m.mesh, s.y + .8, tex ? [1, 1, 1, 1] : m.color, { tex, ...(m.kind === 'glass' ? { rough: .08, metal: .85, emis: [.15, .2, .25] } : m.kind === 'paint' ? { emis: [.12, .12, .12] } : null) });
+      }
+      TOWERS.forEach((t, i) => { const model = M.trans(p.x + t.x - ox, s.y, p.z + t.z - oz); for (const part of city[i]) out.push({ ...part, model, noShadow: true }); });
     }
     /* taxi guidance lamps and the next waypoint */
     let from = plane; if (s.wp[0]) for (const w of s.wp.slice(0, 2)) { const d = Math.hypot(w.x - from.x, w.z - from.z); for (let k = 20; k < d; k += 22) out.push({ mesh: crate, model: mat(from.x + (w.x - from.x) * k / d, s.y + .8, from.z + (w.z - from.z) * k / d, .3, .12, .3), color: [1, .7, 0, 1], emis: [3, 2, 0], noShadow: true }); from = w; }
@@ -350,9 +398,9 @@ function Flight(app) {
     }
     const d = p.v * Math.cos(p.pitch) * dt;
     p.x += Math.sin(p.yaw) * d; p.z += Math.cos(p.yaw) * d; p.dist += d;
-    const land = height(p.x, p.z), floor = Math.max(land, SEA);
+    const land = surf(p.x, p.z), floor = Math.max(land, SEA);
     if (p.ground) {
-      const ahead = height(p.x + Math.sin(p.yaw) * 5, p.z + Math.cos(p.yaw) * 5);
+      const ahead = surf(p.x + Math.sin(p.yaw) * 5, p.z + Math.cos(p.yaw) * 5);
       if (p.pitch > .045 && p.v > STALL + 2) { p.ground = false; p.y += .3; }
       else if (land < SEA || (Math.abs(ahead - land) / 5 > .28 && p.v > 8) || floor < p.y - 2.5) { if (floor < p.y - 2.5) p.ground = false; else return 'crash'; }
       else p.y = floor;
@@ -360,7 +408,7 @@ function Flight(app) {
       p.y += p.vy * dt;
       if (p.y > 900) p.y = 900;
       if (p.y <= floor) {
-        const slope = Math.hypot(height(p.x + 6, p.z) - height(p.x - 6, p.z), height(p.x, p.z + 6) - height(p.x, p.z - 6)) / 12;
+        const slope = Math.hypot(surf(p.x + 6, p.z) - surf(p.x - 6, p.z), surf(p.x, p.z + 6) - surf(p.x, p.z - 6)) / 12;
         if (land < SEA || p.vy < -8 || Math.abs(p.roll) > .4 || p.pitch < -.22 || slope > .22) return 'crash';
         p.ground = true; p.y = floor; p.pitch = Math.max(0, p.pitch); app.popup('İniş yapıldı'); A.hit(.15);
       }
@@ -448,7 +496,7 @@ function Flight(app) {
       out.push({ mesh: b.torus, model: M.mul(M.trans(r.x - ox, r.y, r.z - oz), M.rotY(r.h)), color: next ? [1,.22,.01,1] : [.8,.8,.82,1], emis: next ? [1.6,1.6,1.6] : [.25,.25,.25], rough: .4, noShadow: true });
     });
     cargoDraws(out, b, ox, oz);
-    planeDraws(out, line ? app.modelOf('b747') : null, { big: line ? BIG : 0, x: 0, y: plane.y + (line ? .8 : 0), z: 0, yaw: plane.yaw, pitch: plane.pitch, roll: plane.roll, prop: plane.prop });
+    planeDraws(out, line ? app.modelOf('b747') : null, { big: line ? BIG : 0, x: 0, y: plane.y + (line ? 1.1 : 0), z: 0, yaw: plane.yaw, pitch: plane.pitch, roll: plane.roll, prop: plane.prop });
 
     /* camera */
     const portrait = innerWidth < innerHeight; let eye, tgt, fov;
@@ -464,7 +512,7 @@ function Flight(app) {
       eye[1] = Math.max(eye[1], height(eye[0] + ox, eye[2] + oz) + 2, SEA + 2);
       tgt = [f[0] * 10, plane.y + 2.5 + f[1] * 10, f[2] * 10]; fov = portrait ? 1.2 : 1;
     }
-    const view = M.look(eye, tgt), proj = M.persp(fov, R.gl.canvas.width / R.gl.canvas.height, 1.5, line ? 12000 : 7000);
+    const view = M.look(eye, tgt), proj = M.persp(fov, R.gl.canvas.width / R.gl.canvas.height, line ? 5 : 1.5, line ? 12000 : 7000);
     if (line) airDraws(out, ox, oz, b.torus, b.crate);
     remotes(out, ox, oz, M.mul(proj, view), screen);
     const env = G.envOf(theme); env.uTime = time; env.uFog = theme.fog * .12 + .00012;
@@ -494,7 +542,7 @@ function Flight(app) {
   const txt = (id, v) => { if (cache[id] !== v) { cache[id] = v; $(id).textContent = v; } };
   function hud() {
     const p = plane;
-    txt('fSpeed', String(Math.round(p.v * 3.6))); txt('fAlt', String(Math.max(0, Math.round(p.y - Math.max(height(p.x, p.z), SEA)))));
+    txt('fSpeed', String(Math.round(p.v * 3.6))); txt('fAlt', String(Math.max(0, Math.round(p.y - Math.max(surf(p.x, p.z), SEA)))));
     $('fStall').hidden = !p.stall;
     const r = line ? airTarget() : timed() && !race.done ? race.rings[race.next] : null;
     $('fArrow').hidden = !r;
