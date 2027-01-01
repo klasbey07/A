@@ -141,7 +141,7 @@ function Flight(app) {
   /* ---------- passenger flights between two airports ----------
      Airport model: "International airport - fictional civil airport" by hannes.thurnherr, CC BY-NC 4.0, lightened.
      Local coordinates: runway along z at x = +640, terminal near z = -700, taxiway at x = 457. */
-  const PORTS = [{ x: 3000, z: 0, name: 'Batı Havalimanı' }, { x: 3000, z: 8000, name: 'Kuzey Havalimanı' }], BIG = 2.2, GATE = [230, -200];
+  const PORTS = [{ x: 3000, z: 0, name: 'Batı Havalimanı' }, { x: 3000, z: 8000, name: 'Kuzey Havalimanı' }, { x: -5200, z: 3500, name: 'Göl Havalimanı' }, { x: 9500, z: 5200, name: 'Doğu Havalimanı' }], BIG = 2.2, GATE = [230, -200];
   let port = null, city = null, portAsked = false, line = null;
   const CELL = 6, key2 = (x, z) => (Math.floor(x / CELL) + 512) * 1024 + Math.floor(z / CELL) + 512;
   function raise(grid, v, idx) {
@@ -161,10 +161,10 @@ function Flight(app) {
     if (!pads.length || (line && plane.ground && plane.v < 30)) return false;
     const half = line ? [20, 17] : [4, 5], fx = Math.sin(plane.yaw), fz = Math.cos(plane.yaw);
     const points = [[0, 0], [half[0], 0], [-half[0], 0], [0, half[1]], [0, -half[1]]].map(([f, s]) => [plane.x + fx * f + fz * s, plane.z + fz * f - fx * s]);
-    for (const p of PORTS) {
+    for (const p of [...PORTS, ...TOWNS]) {
       if (Math.abs(plane.x - p.x) > 1800 || Math.abs(plane.z - p.z) > 1850) continue;
       for (const [x, z] of points) {
-        if (port && plane.y < SEA + 7.45 + (port.grid.get(key2(x - p.x, z - p.z)) || -99)) return true;
+        if (port && !p.town && plane.y < SEA + 7.45 + (port.grid.get(key2(x - p.x, z - p.z)) || -99)) return true;
         if (city) for (const q of p.sites) {
           const dx = (x - q.x) / q.scale, dz = (z - q.z) / q.scale, c = Math.cos(q.turn), n = Math.sin(q.turn), h = city[q.name].grid.get(key2(dx * c - dz * n, dx * n + dz * c));
           if (h && plane.y < q.y - .3 + h * q.scale) return true;
@@ -192,8 +192,28 @@ function Flight(app) {
     } catch (e) { portAsked = false; app.popup('Havalimanı yüklenemedi', true); }
   }
   /* skyscrapers: four glass towers with painted windows, reused around both airports */
+  const TOWNS = [{ x: -1800, z: 4600, name: 'Çamlıca', town: true }, { x: 6400, z: 2300, name: 'Yeniköy', town: true }, { x: 600, z: 6800, name: 'Merkez', town: true }];
+  const TINTS = [[1, 1, 1, 1], [.86, .93, 1.08, 1], [1.08, .99, .88, 1], [.96, 1.04, .96, 1]];
+  /* a town: 5 x 5 blocks with streets, the tall buildings in the middle */
+  function townPlaces(t) {
+    const list = [];
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+      const ring = Math.max(Math.abs(i), Math.abs(j)), n = Math.abs(i * 7 + j * 3 + t.x / 100) | 0;
+      list.push({ name: 'b' + (ring < 2 ? [5, 6, 2, 4][n % 4] : [0, 1, 3, 7][n % 4]), x: t.x + i * 104, z: t.z + j * 104, turn: (n % 4) * 1.5708, scale: ring === 0 ? 1.35 : ring === 1 ? 1.05 : .9, tint: TINTS[n % 4] });
+    }
+    return list;
+  }
+  let townGround = null;
+  function buildTown() {
+    const pave = new Geo(), road = new Geo(), paint = new Geo();
+    const slab = (g, x0, x1, z0, z1) => g.quad([x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0], [0, 0, (x1 - x0) / 14, (z1 - z0) / 14], [0, 1, 0]);
+    slab(pave, -272, 272, -272, 272);
+    for (let k = -3; k < 3; k++) { const c = k * 104 + 52; slab(road, c - 11, c + 11, -272, 272); slab(road, -272, 272, c - 11, c + 11); for (let z = -268; z < 268; z += 14) { slab(paint, c - .3, c + .3, z, z + 7); slab(paint, z, z + 7, c - .3, c + .3); } }
+    return { pave: pave.make(R), road: road.make(R), paint: paint.make(R) };
+  }
   const TOWERS = [];
   for (let i = 0; i < 26; i++) { TOWERS.push({ x: -745 - (i % 2) * 80, z: -1500 + i * 115, k: i % 4, w: 30 + (i * 7) % 18, h: 55 + (i * 37) % 95 }); }
+  for (let i = 0; i < 18; i++) TOWERS.push({ x: 800 + (i % 2) * 85, z: -1400 + i * 165, k: (i + 1) % 4, w: 30, h: 60 });
   /* a repeating noise texture drawn on a canvas */
   function grain(base, spread, lines) {
     const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
@@ -243,7 +263,7 @@ function Flight(app) {
     if (!ground) ground = buildGround();
     if (!paving) paving = buildPaving();
     for (const p of PORTS) {
-      if (Math.hypot(plane.x - p.x, plane.z - p.z) > 7000) continue;
+      if (Math.hypot(plane.x - p.x, plane.z - p.z) > 6000) continue;
       const here = y => M.trans(p.x - ox, y, p.z - oz), lay = (mesh, y, color, extra) => out.push({ mesh, model: here(y), color, rough: .92, noShadow: true, ...extra });
       lay(ground.grass, Y - .75, [1, 1, 1, 1], { tex: ground.grassTex, lay: 1 }); lay(ground.skirt, Y - .75, [.2, .17, .12, 1]);
       if (port) for (const m of port) {
@@ -254,7 +274,7 @@ function Flight(app) {
       lay(paving.white, Y - .55, [.85, .85, .82, 1], { emis: [.25, .25, .25], lay: 36 }); lay(paving.yellow, Y - .55, [1, .65, 0, 1], { emis: [.5, .3, 0], lay: 36 });
       lay(paving.lamp, Y - .55, [1, .8, .4, 1], { emis: [3, 2.2, .8] });
       if (!city) continue;
-      for (const q of p.sites) { const k = q.scale, model = M.mul(M.mul(M.trans(q.x - ox, q.y - .3, q.z - oz), M.rotY(q.turn)), [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1]); for (const part of city[q.name]) out.push({ ...part, model, noShadow: true }); }
+      for (const q of p.sites) { const k = q.scale, model = M.mul(M.mul(M.trans(q.x - ox, q.y - .3, q.z - oz), M.rotY(q.turn)), [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1]); for (const part of city[q.name]) out.push({ ...part, color: q.tint, model, noShadow: true }); }
     }
   }
   let ground = null;
@@ -269,26 +289,91 @@ function Flight(app) {
     for (const p of PORTS) {
       p.sites = [];
       for (const [name, bx, bz, turn] of places()) {
-        const x = p.x + bx, z = p.z + bz, y = height(x, z), big = name === 'city';
+        const x = p.x + bx, z = p.z + bz, y = height(x, z), big = name === 'city', n = Math.abs(bx * 7 + bz) | 0;
         if (y < SEA + 2) continue; /* lakes stay lakes */
-        const site = { name, x, z, y, turn, scale: big ? .55 : 1, r: big ? 330 : 62, blend: big ? 160 : 80 };
+        const site = { name, x, z, y, turn, scale: big ? .55 : .85 + (n % 5) * .1, tint: TINTS[big ? 0 : n % 4], r: big ? 330 : 62, blend: big ? 160 : 80 };
         p.sites.push(site); made.push(site);
       }
+    }
+    for (const t of TOWNS) {
+      const y = Math.max(height(t.x, t.z), SEA + 6); t.y = y; t.sites = townPlaces(t).map(q => ({ ...q, y: y + .3 }));
+      made.push({ x: t.x, z: t.z, y: y - 2.5, r: 390, blend: 240 });
     }
     spots = made;
     for (const t of tiles.values()) freeTile(t); tiles.clear();
   };
+  function townDraws(out, ox, oz) {
+    if (!city || !ground) return;
+    if (!townGround) townGround = buildTown();
+    for (const t of TOWNS) {
+      if (Math.hypot(plane.x - t.x, plane.z - t.z) > 4500) continue;
+      const at = M.trans(t.x - ox, t.y, t.z - oz), lay = (mesh, color, n, extra) => out.push({ mesh, model: at, color, rough: .92, noShadow: true, lay: n, ...extra });
+      lay(townGround.pave, [.85, .85, .85, 1], 3, { tex: ground.concrete }); lay(townGround.road, [.75, .75, .78, 1], 6, { tex: ground.asphalt }); lay(townGround.paint, [1, .75, .1, 1], 8, { emis: [.25, .18, 0] });
+      for (const q of t.sites) { const k = q.scale, model = M.mul(M.mul(M.trans(q.x - ox, q.y, q.z - oz), M.rotY(q.turn)), [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1]); for (const part of city[q.name]) out.push({ ...part, color: q.tint, model, noShadow: true }); }
+    }
+  }
+  /* ---------- minimap: terrain, airports, towns, targets and other players, heading up; tap to zoom ---------- */
+  let map = null, zoom = 0;
+  const RANGE = [2800, 7000];
+  function buildMap() {
+    const el = document.createElement('button'), view = document.createElement('canvas'), land = document.createElement('canvas');
+    el.id = 'fMap'; el.setAttribute('aria-label', 'Harita');
+    el.style.cssText = 'position:absolute;left:12px;top:calc(74px + env(safe-area-inset-top,0px));width:148px;height:148px;padding:0;border-radius:50%;overflow:hidden;border:3px solid rgba(255,255,255,.85);box-shadow:0 4px 16px rgba(0,0,0,.45);background:#24445c;pointer-events:auto';
+    view.width = view.height = 296; view.style.cssText = 'width:100%;height:100%;display:block'; land.width = land.height = 96;
+    el.append(view); $('fhud').append(el);
+    el.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); zoom = 1 - zoom; map.key = ''; });
+    return { g: view.getContext('2d'), land, key: '', last: 0, x: 0, z: 0, half: 1 };
+  }
+  function paintLand(m) {
+    const g = m.land.getContext('2d'), n = m.land.width, img = g.createImageData(n, n), step = m.half * 2 / n;
+    for (let j = 0; j < n; j++) { let west = height(m.x - m.half - step, m.z - m.half + j * step); for (let i = 0; i < n; i++) {
+      const h = height(m.x - m.half + i * step, m.z - m.half + j * step), shade = clamp(1 + (h - west) / step * .9, .65, 1.3); west = h;
+      const c = h < SEA + .5 ? [46, 110, 160] : h < 25 ? [96, 140, 76] : h < 80 ? [120, 138, 78] : h < 160 ? [140, 118, 88] : [222, 226, 232];
+      img.data.set([c[0] * shade, c[1] * shade, c[2] * shade, 255], (j * n + i) * 4);
+    } }
+    g.putImageData(img, 0, 0);
+  }
+  function drawMap() {
+    if (!map) map = buildMap();
+    const now = performance.now(); if (now - map.last < 66) return; map.last = now;
+    const range = RANGE[zoom], key = `${mode}|${zoom}|${pads.length}|${spots.length}|${flats.length}`;
+    if (key !== map.key || Math.hypot(plane.x - map.x, plane.z - map.z) > range * .25) { Object.assign(map, { key, x: plane.x, z: plane.z, half: range * 1.6 }); paintLand(map); }
+    const g = map.g, C = 148, k = C / range, co = Math.cos(plane.yaw), sn = Math.sin(plane.yaw);
+    /* world offset from the plane -> screen, nose pointing up */
+    const pos = (x, z) => { const dx = x - plane.x, dz = z - plane.z; return [C + k * (-co * dx + sn * dz), C - k * (sn * dx + co * dz)]; };
+    const world = () => g.setTransform(-k * co, -k * sn, k * sn, -k * co, C, C);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#24445c'; g.fillRect(0, 0, 296, 296);
+    world(); g.drawImage(map.land, map.x - map.half - plane.x, map.z - map.half - plane.z, map.half * 2, map.half * 2);
+    const box = (x, z, w, d, color) => { g.fillStyle = color; g.fillRect(x - w / 2 - plane.x, z - d / 2 - plane.z, w, d); };
+    box(0, 400, 60, 1100, '#e9ecef'); /* starting airfield */
+    if (pads.length) {
+      for (const p of PORTS) { box(p.x, p.z, 1340, 3100, '#6b7078'); box(p.x + 457, p.z, 40, 2900, '#c9a227'); box(p.x + 640, p.z, 90, 3100, '#fff'); box(p.x, p.z - 700, 190, 470, '#d5dbe3'); }
+      for (const a of [...PORTS, ...TOWNS]) { if (a.town) box(a.x, a.z, 544, 544, '#a8abb0'); for (const q of a.sites || []) if (q.name !== 'city') box(q.x, q.z, 55, 55, a.town ? '#3a3f4a' : '#c7a58a'); }
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    const dot = (x, z, color, r, edge) => {
+      let [sx, sy] = pos(x, z); const d = Math.hypot(sx - C, sy - C); if (d > 132) { if (!edge) return; sx = C + (sx - C) * 132 / d; sy = C + (sy - C) * 132 / d; }
+      g.fillStyle = color; g.strokeStyle = '#111'; g.lineWidth = 3; g.beginPath(); g.arc(sx, sy, r, 0, 6.2832); g.stroke(); g.fill();
+    };
+    g.textAlign = 'center'; g.font = 'bold 19px sans-serif'; g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.75)'; g.fillStyle = '#fff';
+    if (pads.length) for (const a of [...PORTS, ...TOWNS]) { const [sx, sy] = pos(a.town ? a.x : a.x + 300, a.z); if (Math.hypot(sx - C, sy - C) < 118) { const t = (a.town ? '' : '✈ ') + a.name.replace(' Havalimanı', ''); g.strokeText(t, sx, sy); g.fillText(t, sx, sy); } }
+    if (race && race.rings) race.rings.forEach((r, i) => { if (i >= race.next % race.rings.length) dot(r.x, r.z, i === race.next % race.rings.length ? '#ff5a1f' : '#ffd23f', i === race.next % race.rings.length ? 9 : 5, i === race.next % race.rings.length); });
+    const goal = line && airTarget(); if (goal) dot(goal.x, goal.z, '#3dff8b', 9, true);
+    const mp = app.mp(); if (mp && mp.race) for (const [id, pl] of mp.players) { const q = pl.states[pl.states.length - 1]; if (q && mp.race.ids.includes(id)) dot(q.x, q.z, '#ff3df0', 7, true); }
+    g.save(); g.translate(C, C); g.fillStyle = '#fff'; g.strokeStyle = '#ff5a1f'; g.lineWidth = 4; g.beginPath(); g.moveTo(0, -17); g.lineTo(12, 13); g.lineTo(0, 6); g.lineTo(-12, 13); g.closePath(); g.stroke(); g.fill(); g.restore();
+    const [nx, ny] = [C + 128 * sn, C - 128 * co]; g.fillStyle = '#111'; g.beginPath(); g.arc(nx, ny, 13, 0, 6.2832); g.fill(); g.fillStyle = '#ff5a1f'; g.fillText('K', nx, ny + 7);
+  }
   function airStart() {
     const y = SEA + 8; openPorts();
     const A = PORTS[0];
-    line = { y, step: 'board', t: 0, comfort: 100, wp: [], pax: 280 + Math.floor(Math.random() * 90) };
+    line = { dest: 1 + Math.floor(Math.random() * 3), y, step: 'board', t: 0, comfort: 100, wp: [], pax: 280 + Math.floor(Math.random() * 90) };
     Object.assign(plane, { x: A.x + GATE[0], z: A.z + GATE[1], y, yaw: -Math.PI / 2, v: 0, ground: true });
     cam.yaw = plane.yaw; if (!port && !portAsked) loadPort();
   }
   const at = (p, x, z) => ({ x: p.x + x, z: p.z + z });
   function next(step, msg) { line.step = step; line.t = 0; if (msg) app.popup(msg); A.beep(880); }
   function airStep(dt, inp) {
-    const s = line, P = plane, [a, b] = PORTS; s.t += dt;
+    const s = line, P = plane, a = PORTS[0], b = PORTS[line.dest]; s.t += dt;
     const held = s.step === 'board' || s.step === 'push' || s.step === 'off';
     if (held) { P.v = 0; thr = 0; setThrottleUI(0); }
     const offRunway = s.step === 'takeoff' && P.ground && Math.abs(P.x - a.x - 640) > 35;
@@ -313,7 +398,7 @@ function Flight(app) {
       if (P.ground && P.v < 18) { const z = EXITS.find(v => v > P.z - b.z + 60) ?? 1500; path([{ x: P.x, z: P.z }, at(b, 640, z), at(b, 457, z), at(b, 457, GATE[1]), at(b, GATE[0], GATE[1])]); next('park', 'Kapıya taksi yap ve dur'); }
     } else if (s.step === 'park') { if (!s.wp.length) { P.v = 0; next('off', 'Yolcular iniyor'); } }
     else if (s.step === 'off' && s.t > 7 && !s.done) {
-      s.done = true; const c = Math.max(0, Math.round(s.comfort)), coins = 600 + c * 8;
+      s.done = true; const c = Math.max(0, Math.round(s.comfort)), coins = Math.round((600 + c * 8) * app.bonus('hangar'));
       save.coins += coins; persist(); app.result('Uçuş tamamlandı', [['Yolcu', String(s.pax)], ['Konfor', '%' + c], ['Jeton', '+' + app.fmt(coins)]]);
     }
     if (s.step === 'land' && !P.ground) s.sink = P.vy;
@@ -336,7 +421,7 @@ function Flight(app) {
     if (left < (last ? 10 : 22)) { s.from = s.wp.shift(); A.beep(660); const n = s.wp[0]; if (n) P.yaw = Math.atan2(n.x - s.from.x, n.z - s.from.z); }
   }
   function airTarget() {
-    const s = line, b = PORTS[1];
+    const s = line, b = PORTS[line.dest];
     if (s.wp.length) return { ...s.wp[0], y: s.y };
     if (s.step === 'takeoff') return { x: plane.x, z: plane.z + 1000, y: s.y + 80 };
     if (s.step === 'cruise' || s.step === 'land') return { x: b.x + 640, z: b.z - 1350, y: s.y };
@@ -352,7 +437,7 @@ function Flight(app) {
     /* taxi guidance lamps and the next waypoint */
     let from = s.from; if (s.wp[0]) for (const w of s.wp.slice(0, 3)) { const d = Math.hypot(w.x - from.x, w.z - from.z); for (let k = 20; k < d; k += 22) out.push({ mesh: crate, model: mat(from.x + (w.x - from.x) * k / d, s.y + .15, from.z + (w.z - from.z) * k / d, .3, .12, .3), color: [1, .7, 0, 1], emis: [3, 2, 0], noShadow: true }); from = w; }
     if (s.wp[0]) out.push({ mesh: torus, model: M.mul(M.trans(s.wp[0].x - ox, s.y + 2, s.wp[0].z - oz), M.rotX(1.5708)), color: [1, .7, 0, 1], emis: [2, 1.4, 0], noShadow: true });
-    if (s.step === 'cruise' || s.step === 'land') { const b = PORTS[1]; for (let i = 1; i <= 5; i++) { const z = b.z - 1350 - i * 380; if (z > plane.z) out.push({ mesh: torus, model: mat(b.x + 640, s.y + i * 27, z, 2.4, 2.4, 2.4), color: [.1, 1, .4, 1], emis: [.2, 2, .6], noShadow: true }); } }
+    if (s.step === 'cruise' || s.step === 'land') { const b = PORTS[line.dest]; for (let i = 1; i <= 5; i++) { const z = b.z - 1350 - i * 380; if (z > plane.z) out.push({ mesh: torus, model: mat(b.x + 640, s.y + i * 27, z, 2.4, 2.4, 2.4), color: [.1, 1, .4, 1], emis: [.2, 2, .6], noShadow: true }); } }
   }
   const timed = () => mode === 'race' || mode === 'cargo';
   let thr = 0;
@@ -502,7 +587,7 @@ function Flight(app) {
   function reward(extra = 0) { const coins = Math.floor(plane.dist / 60) + extra; save.coins += coins; plane.dist = 0; persist(); return coins; }
   function finish(time) {
     if (race.done) return; race.done = true;
-    const got = race.next, total = (mode === 'cargo' ? race.pts : got * 80) + (time ? 500 + Math.max(0, Math.round((240 - time) * 5)) : 0);
+    const got = race.next, total = (mode === 'cargo' ? Math.round(race.pts * app.bonus('depot')) : got * 80) + (time ? 500 + Math.max(0, Math.round((240 - time) * 5)) : 0);
     let rec = false; const bk = mode === 'cargo' ? 'cargo' : 'air'; if (time && (!save.best[bk] || time < save.best[bk])) { save.best[bk] = time; rec = true; }
     const coins = reward(total);
     if (race.mp) app.mpFinish(time, got, coins);
@@ -536,6 +621,7 @@ function Flight(app) {
       const ox = plane.x, oy = plane.y, oz = plane.z;
       let bad = null; for (let i = 0; i < 4 && !bad; i++) bad = step(dt / 4, inp);
       fall(dt); if (key('KeyB')) drop();
+      if (app.wind() && !plane.ground) { plane.x += Math.sin(time * .3) * 9 * dt; plane.z += Math.cos(time * .21) * 5 * dt; }
       if (line && !bad) airStep(dt, inp);
       if (bad) crashed();
       else if (timed() && !race.done) {
@@ -596,8 +682,10 @@ function Flight(app) {
     }
     const view = M.look(eye, tgt), proj = M.persp(fov, R.gl.canvas.width / R.gl.canvas.height, pads.length ? 8 : 1.5, pads.length ? 12000 : 7000);
     if (line) airDraws(out, ox, oz, b.torus, b.crate); else if (pads.length) worldDraws(out, ox, oz);
+    if (pads.length) townDraws(out, ox, oz);
+    if (screen === 'fly') drawMap();
     remotes(out, ox, oz, M.mul(proj, view), screen);
-    const env = G.envOf(theme); env.uTime = time; env.uFog = theme.fog * .12 + .00012;
+    const weather = app.sky(theme), env = G.envOf(weather); env.uTime = time; env.uFog = weather.fog * .12 + .00012;
     const sm = [], right = [view[0], view[4], view[8]], up = [view[1], view[5], view[9]];
     R.frame({ env, draws: out, view, proj, cam: eye, shadowCenter: [0, plane.y, 0], lamps: new Float32Array(24), head: 0, headP: [0, 0, 0], headD: [0, 0, 1], glow: [0, 0, 0, 0], glowP: [0, 0, 0],
       terrain: { pal: new Float32Array(pal.flat()), sea: SEA, origin: [ox, oz] }, smoke: new Float32Array(sm), sparks: null, skids: null });

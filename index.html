@@ -10,6 +10,7 @@
 #padEdit .pad{display:flex;touch-action:none;cursor:grab;font-size:14px}
 #padEdit .lever{width:64px;height:min(220px,46vh);border-radius:12px}
 #quick[hidden]{display:none!important}
+#playmenu .nav{width:100%;max-width:none}.minirow{display:flex;gap:8px}.minirow button{flex:1;font-size:13px;padding-left:4px;padding-right:4px;text-align:center}
 </style>
 </head>
 <body>
@@ -127,19 +128,12 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
  <div><h1 class="logo">Sonsuz<span>Viraj</span></h1><p class="tag">Yol bitmez. Bariyere vurana kadar yanla.</p></div>
  <div class="wallet"><span class="coins">0</span> ◆</div>
  <nav class="nav">
-  <button class="primary" data-go="start">Sür <small id="mMap" style="color:#3a1605"></small></button>
-  <button id="btnDaily">Günün yolu</button>
-  <button data-go="board">Dünya sıralaması</button>
-  <button data-go="career">Kariyer</button>
-  <button id="btnPolice">Polis kovalamacası</button>
-  <button id="btnTow">Çekici 7/24</button>
-  <button data-go="flymenu">Uçuş modu</button>
-  <button data-go="lobby">Çok oyunculu</button>
-  <button data-go="garage">Garaj ve yükseltmeler</button>
+  <button class="primary" data-go="playmenu">Oyna</button>
   <button data-go="market">Market</button>
-  <button data-go="missions">Görevler <span id="mBadge" class="badge" hidden></span></button>
+  <button data-go="garage">Garaj ve yükseltmeler</button>
+  <button data-go="company">Şirketim</button>
   <button data-go="settings">Ayarlar</button>
-  <button data-go="about">Nasıl oynanır</button>
+  <div class="minirow"><button data-go="missions">Görevler <span id="mBadge" class="badge" hidden></span></button><button data-go="board">Dünya sıralaması</button><button data-go="about">Nasıl oynanır</button></div>
  </nav>
  <div class="stats"><div><small>Seviye</small><b id="mLvl">1</b></div><div><small>En yüksek puan</small><b id="mBest">0</b></div><div><small>En uzun yol</small><b id="mDist">0 m</b></div></div>
 </div>
@@ -175,7 +169,18 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
  <p><b>Çarpma:</b> Bariyere hafif sürtmek zinciri bozar, sert vurmak turu bitirir.</p>
  <p><small>Binalar: "Super Low-poly Background Buildings" (https://skfb.ly/pQ8YF), Jungle Jim; "Low_poly City v2" (https://skfb.ly/pQDu7), Riyan; CC BY 4.0, dönüştürüldü.</small></p><p><small>Havalimanı: "International airport - fictional civil airport" (https://skfb.ly/pQyzw), hannes.thurnherr, CC BY-NC 4.0, hafifletildi.</small></p><p><small>Araba modelleri: Ddiaz Design (sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0; ticari kullanılamaz. Savaş jeti: hkhan2387 (cgtrader.com/designers/hkhan2387). Uçaklar: Teemu_D (skfb.ly/pRrTL), zairiq-zairiq-123-pixar-cars-bfdi (skfb.ly/pQYWQ), Mikhail_Zelenov (skfb.ly/ovIRP), CC BY 4.0 (creativecommons.org/licenses/by/4.0). Köy ve çiftlik binaları: KayKit (Kay Lousberg), fabrika: Kenney, CC0. Modeller oyun için dönüştürüldü, rozet ve plakalar kaldırıldı.</small></p>
 </div></div></div>
-<div id="career" class="screen" hidden><div class="sheet"><header><h2>Kariyer</h2><button data-go="menu">Geri</button></header><p><small>Yıldız, kaza ya da vardiya sonunda verilir. Her yıldız 250 ◆.</small></p><div id="carList" class="scroll"></div></div></div>
+<div id="career" class="screen" hidden><div class="sheet"><header><h2>Kariyer</h2><button data-go="playmenu">Geri</button></header><p><small>Yıldız, kaza ya da vardiya sonunda verilir. Her yıldız 250 ◆.</small></p><div id="carList" class="scroll"></div></div></div>
+<div id="company" class="screen" hidden><div class="sheet"><header><h2>Şirketim</h2><button data-go="menu">Geri</button></header><div id="firmList" class="scroll"></div></div></div>
+<div id="playmenu" class="screen" hidden><div class="sheet"><header><h2>Oyna</h2><button data-go="menu">Geri</button></header><div class="scroll"><nav class="nav">
+  <button class="primary" data-go="start">Sür <small id="mMap" style="color:#3a1605"></small></button>
+  <button id="btnDaily">Günün yolu</button>
+  <button id="btnTow">Çekici 7/24</button>
+  <button id="btnPolice">Polis kovalamacası</button>
+  <button data-go="flymenu">Uçuş modu</button>
+  <button data-go="lobby">Çok oyunculu</button>
+  <button data-go="career">Kariyer</button>
+  <button id="btnWx"></button>
+ </nav></div></div></div>
 <div id="board" class="screen" hidden><div class="sheet"><header><h2>Bugünün en iyileri</h2><button data-go="menu">Geri</button></header><div id="boardList" class="scroll"></div></div></div>
 <div id="pause" class="screen center" hidden><div class="dialog"><h2 id="pTitle">Duraklatıldı</h2><button class="primary" data-go="resume">Devam et</button><button id="pRestart" data-go="restart">Yeniden başlat</button><button id="pMenu" data-go="menu">Ana menü</button></div></div>
 <div id="crash" class="screen center" hidden><div class="dialog"><h2 id="cTitle">Çarptın</h2>
@@ -211,8 +216,8 @@ input{font:700 16px var(--disp);color:var(--fg);background:#1b1c22;border:1px so
 <script src="world.js?v=3"></script>
 <script src="audio.js?v=20"></script>
 <script src="net.js?v=15"></script>
-<script src="flight.js?v=36"></script>
+<script src="flight.js?v=38"></script>
 <script src="config.js"></script>
-<script src="main.js?v=28"></script>
+<script src="main.js?v=39"></script>
 </body>
 </html>
