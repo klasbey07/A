@@ -396,7 +396,7 @@ function rainStep(dt) {
   if (w === 'storm' && Math.random() < dt * .12) flash = .45;
   if (flash > 0) { g.fillStyle = `rgba(220,230,255,${flash})`; g.fillRect(0, 0, W, H); flash -= dt * 2; }
   g.strokeStyle = 'rgba(190,210,240,.45)'; g.lineWidth = 1.2; g.beginPath();
-  for (const d of rain.drops) { d[1] = (d[1] + dt * d[2] * 1.8) % 1; d[0] = (d[0] + dt * .12) % 1; g.moveTo(d[0] * W, d[1] * H); g.lineTo(d[0] * W + 3 * d[2], d[1] * H + 22 * d[2]); }
+  for (const d of rain.drops.slice(0, quality() === 'low' ? 45 : 140)) { d[1] = (d[1] + dt * d[2] * 1.8) % 1; d[0] = (d[0] + dt * .12) % 1; g.moveTo(d[0] * W, d[1] * H); g.lineTo(d[0] * W + 3 * d[2], d[1] * H + 22 * d[2]); }
   g.stroke();
 }
 /* ---------- my company: buildings bought with coins raise earnings ---------- */
@@ -704,6 +704,7 @@ function sendScore() {
 }
 async function loadBoard() {
   const list = $('boardList'); list.textContent = '';
+  if (!navigator.onLine) { list.textContent = 'Dünya sıralaması için internet gerekir.'; return; }
   if (!window.SUPA?.url && !online) { list.textContent = 'Sıralama bu sayfada çalışmaz, kendi sitende açılır.'; return; }
   const nm = el('input'); nm.value = save.name || ''; nm.maxLength = 14; nm.placeholder = 'Sıralamadaki adın'; nm.onchange = () => { save.name = nm.value; persist(); $('nameIn').value = nm.value; loadBoard(); };
   list.textContent = 'Yükleniyor…';
@@ -1158,8 +1159,19 @@ document.addEventListener('click', e => {
 
 /* ---------- boot ---------- */
 let scale = 1;
+/* phones and computers with little memory or few cores start on the low setting */
+const weak = (navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4;
+const quality = () => save.opt.quality === 'auto' ? (weak ? 'low' : touch ? 'mid' : 'high') : save.opt.quality;
+/* multiplayer and the world ranking need a connection; everything else works offline */
+function netState() {
+  const off = !navigator.onLine, b = document.querySelector('[data-go=lobby]');
+  b.disabled = off; b.textContent = off ? 'Çok oyunculu (internet yok)' : 'Çok oyunculu';
+  if (off && (mp || screen === 'lobby')) { if (mp) leaveRoom(); newWorld(); show('playmenu'); toast('İnternet kesildi, çok oyunculu kapandı'); }
+}
+addEventListener('offline', netState); addEventListener('online', () => { netState(); sendScore(); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 function resize() {
-  const q = save.opt.quality === 'auto' ? (touch ? 'mid' : 'high') : save.opt.quality;
+  const q = quality();
   const dpr = Math.min(devicePixelRatio || 1, { low: .75, mid: 1.25, high: 2 }[q]) * scale;
   canvas.width = Math.max(2, Math.round(canvas.clientWidth * dpr)); canvas.height = Math.max(2, Math.round(canvas.clientHeight * dpr));
   if (R) R.setShadow({ low: 0, mid: 1024, high: 2048 }[q]);
@@ -1169,7 +1181,7 @@ let last = 0, slow = 0;
 function loop(now) {
   const raw = (now - last) / 1000 || .016; last = now; const dt = Math.min(.05, raw);
   /* lower the render resolution if the device cannot keep up */
-  if (save.opt.quality === 'auto' && screen === 'play') { slow = raw > 1 / 38 ? slow + 1 : Math.max(0, slow - 1); if (slow > 90 && scale > .55) { scale *= .85; slow = 0; resize(); } }
+  if (save.opt.quality === 'auto' && (screen === 'play' || screen === 'fly')) { slow = raw > 1 / 38 ? slow + 1 : Math.max(0, slow - 1); if (slow > 60 && scale > .45) { scale *= .85; slow = 0; resize(); } }
   update(dt); render(dt);
   requestAnimationFrame(loop);
 }
@@ -1180,8 +1192,8 @@ function loop(now) {
     if (!Object.hasOwn(CARS, save.sel.car)) save.sel.car = 'challenger';
     await getModel('challenger', k => $('loadBar').style.width = k * 100 + '%');
     if (save.sel.car !== 'challenger') { $('loadText').textContent = 'Araban hazırlanıyor…'; await getModel(save.sel.car, k => $('loadBar').style.width = k * 100 + '%').catch(() => {}); }
-    flight = Flight({ R, A, $, save, persist, keys, fmt, popup, result: flightResult, mpFinish: mpFlightFinish, mp: () => mp, tex: k => world.tex[k], planeModel: () => models[save.sel.plane] || models.cessna, modelOf: id => models[id] || models.cessna, look: () => look, sky, bonus, wind: () => wxNow() === 'storm' ? 1 : 0 });
-    newWorld(); show('menu'); dailyReward(); grantRanks(); applyLayout(); sendScore();
+    flight = Flight({ R, A, $, save, persist, keys, fmt, popup, result: flightResult, mpFinish: mpFlightFinish, mp: () => mp, tex: k => world.tex[k], planeModel: () => models[save.sel.plane] || models.cessna, modelOf: id => models[id] || models.cessna, look: () => look, lite: () => quality() === 'low', sky, bonus, wind: () => wxNow() === 'storm' ? 1 : 0 });
+    newWorld(); show('menu'); netState(); dailyReward(); grantRanks(); applyLayout(); sendScore();
     $('btnPolice').onclick = () => { policeMode = true; towMode = false; daily = false; startRun(); };
     const wxLabel = () => { $('btnWx').textContent = 'Hava: ' + WX[save.weather || 'clear']; };
     $('btnWx').onclick = () => { const keys = Object.keys(WX); save.weather = keys[(keys.indexOf(save.weather || 'clear') + 1) % keys.length]; persist(); wxLabel(); toast(save.weather === 'clear' ? 'Açık hava' : 'Kötü havada kargo, çekici ve uçuş kazancı %25 fazla'); }; wxLabel();

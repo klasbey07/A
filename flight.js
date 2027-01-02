@@ -263,7 +263,7 @@ function Flight(app) {
     if (!ground) ground = buildGround();
     if (!paving) paving = buildPaving();
     for (const p of PORTS) {
-      if (Math.hypot(plane.x - p.x, plane.z - p.z) > 6000) continue;
+      if (Math.hypot(plane.x - p.x, plane.z - p.z) > (app.lite() ? 3200 : 6000)) continue;
       const here = y => M.trans(p.x - ox, y, p.z - oz), lay = (mesh, y, color, extra) => out.push({ mesh, model: here(y), color, rough: .92, noShadow: true, ...extra });
       lay(ground.grass, Y - .75, [1, 1, 1, 1], { tex: ground.grassTex, lay: 1 }); lay(ground.skirt, Y - .75, [.2, .17, .12, 1]);
       if (port) for (const m of port) {
@@ -306,7 +306,7 @@ function Flight(app) {
     if (!city || !ground) return;
     if (!townGround) townGround = buildTown();
     for (const t of TOWNS) {
-      if (Math.hypot(plane.x - t.x, plane.z - t.z) > 4500) continue;
+      if (Math.hypot(plane.x - t.x, plane.z - t.z) > (app.lite() ? 2200 : 4500)) continue;
       const at = M.trans(t.x - ox, t.y, t.z - oz), lay = (mesh, color, n, extra) => out.push({ mesh, model: at, color, rough: .92, noShadow: true, lay: n, ...extra });
       lay(townGround.pave, [.85, .85, .85, 1], 3, { tex: ground.concrete }); lay(townGround.road, [.75, .75, .78, 1], 6, { tex: ground.asphalt }); lay(townGround.paint, [1, .75, .1, 1], 8, { emis: [.25, .18, 0] });
       for (const q of t.sites) { const k = q.scale, model = M.mul(M.mul(M.trans(q.x - ox, q.y, q.z - oz), M.rotY(q.turn)), [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1]); for (const part of city[q.name]) out.push({ ...part, color: q.tint, model, noShadow: true }); }
@@ -335,7 +335,7 @@ function Flight(app) {
   }
   function drawMap() {
     if (!map) map = buildMap();
-    const now = performance.now(); if (now - map.last < 66) return; map.last = now;
+    const now = performance.now(); if (now - map.last < (app.lite() ? 220 : 66)) return; map.last = now;
     const range = RANGE[zoom], key = `${mode}|${zoom}|${pads.length}|${spots.length}|${flats.length}`;
     if (key !== map.key || Math.hypot(plane.x - map.x, plane.z - map.z) > range * .25) { Object.assign(map, { key, x: plane.x, z: plane.z, half: range * 1.6 }); paintLand(map); }
     const g = map.g, C = 148, k = C / range, co = Math.cos(plane.yaw), sn = Math.sin(plane.yaw);
